@@ -28,8 +28,25 @@
     min-height: 28px; cursor: pointer; }
   .legend { font-size: 12px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
   .legend b { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
-  main { flex: 1; min-height: 0; margin: 0 24px 24px; background: var(--panel); border-radius: 14px;
-    overflow: auto; }
+  #body { flex: 1; min-height: 0; display: flex; gap: 16px; margin: 0 24px 24px; }
+  main { flex: 1; min-width: 0; background: var(--panel); border-radius: 14px; overflow: auto; }
+  aside { width: 400px; flex: none; background: var(--panel); border-radius: 14px; overflow: auto;
+    padding: 18px 20px; }
+  aside[hidden] { display: none; }
+  aside h2 { margin: 0 0 2px; font-size: 16px; }
+  aside .sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+  aside h3 { margin: 18px 0 6px; font-size: 11px; letter-spacing: .08em; color: var(--muted); }
+  aside dl { display: grid; grid-template-columns: 96px 1fr; gap: 6px 10px; margin: 0; font-size: 13px; }
+  aside dt { color: var(--muted); } aside dd { margin: 0; font-family: var(--mono); font-size: 12px;
+    overflow-wrap: anywhere; }
+  aside pre { margin: 0 0 8px; padding: 10px 12px; background: var(--bg); border-radius: 8px;
+    font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  aside .at { color: var(--muted); font: 11px var(--mono); margin-bottom: 3px; }
+  #close { float: right; background: none; border: 1px solid var(--rule); color: var(--muted);
+    border-radius: 8px; min-width: 32px; min-height: 32px; cursor: pointer; font-size: 14px; }
+  .row.pick { cursor: pointer; }
+  .row.pick:hover { background: #121c28; }
+  .row.sel { background: #14263a; box-shadow: inset 3px 0 0 var(--blue); }
   .row { display: grid; grid-template-columns: 250px minmax(180px, 1.1fr) 84px 64px minmax(260px, 2fr);
     align-items: center; column-gap: 12px; padding: 0 24px; min-height: 40px;
     border-bottom: 1px solid var(--line); }
@@ -80,14 +97,19 @@
   <label class="opt"><input type="checkbox" id="all"> Show set_parameter</label>
   <span class="pill" id="conn"><i></i><span>connecting</span></span>
 </header>
+<div id="body">
 <main id="main">
   <div id="empty">Waiting for the agent. The commands, waits and events of its session appear here.</div>
 </main>
+<aside id="detail" hidden></aside>
+</div>
 <script>
 "use strict";
 const records = [];
 const seen = new Set();
 let showAll = false;
+let selected = null;
+let shown = "";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -135,34 +157,42 @@ function build() {
     if (r.kind === "step") {
       groups.push({ title: r.title, when: r.start_when || "", rows: [] });
     } else if (r.kind === "command") {
-      const row = { type: "command", ref: r.component_ref, name: r.command_type, t: r.t,
-        after: r.after || [], end: null, status: null, ticks: [], hidden: false, detail: detail(r.arguments) };
+      const row = { type: "command", key: r.command_id, ref: r.component_ref, name: r.command_type, t: r.t,
+        after: r.after || [], end: null, status: null, ticks: [], hidden: false, detail: detail(r.arguments),
+        records: [r], group };
       if (r.command_type === "set_parameter") {
-        pending.set(r.component_ref, row.detail);
+        pending.set(r.component_ref, row);
         row.hidden = true;
-      } else if (!row.detail && pending.has(r.component_ref)) {
-        row.detail = pending.get(r.component_ref);
+      } else if (pending.has(r.component_ref)) {
+        // The parameters set right before a command are what it reads, so they show with it.
+        const before = pending.get(r.component_ref);
+        if (!row.detail) row.detail = before.detail;
+        row.records = before.records.concat(row.records);
+        row.set = before;
         pending.delete(r.component_ref);
       }
       commands.set(r.command_id, row);
       group.rows.push(row);
     } else if (r.kind === "completed") {
       const row = commands.get(r.command_id);
-      if (row) { row.end = r.t; row.status = r.status; }
+      if (row) { row.end = r.t; row.status = r.status; row.records.push(r); }
     } else if (r.kind === "wait") {
       const previous = group.rows[group.rows.length - 1];
       let row;
       if (previous && previous.type === "wait" && previous.ref === r.component_ref && previous.name === r.event_type) {
-        row = previous; row.end = null; row.status = null;
+        row = previous; row.end = null; row.status = null; row.records.push(r);
       } else {
-        row = { type: "wait", ref: r.component_ref, name: r.event_type, t: r.t, start: r.t, end: null,
-          status: null, ticks: [], detail: "" };
+        row = { type: "wait", key: r.wait_id, ref: r.component_ref, name: r.event_type, t: r.t, start: r.t,
+          end: null, status: null, ticks: [], detail: "", records: [r], group };
         group.rows.push(row);
       }
       waits.set(r.wait_id, row);
     } else if (r.kind === "wait_end") {
       const row = waits.get(r.wait_id);
-      if (row) { row.end = r.t; row.status = r.matched === "event" ? "event" : r.matched || "timed out"; }
+      if (row) {
+        row.end = r.t; row.status = r.matched === "event" ? "event" : r.matched || "timed out";
+        row.records.push(r);
+      }
     } else if (r.kind === "event") {
       const text = detail(r.results);
       let row = null;
@@ -172,11 +202,12 @@ function build() {
         if (row) break;
       }
       if (!row) {
-        row = { type: "wait", ref: r.component_ref, name: r.event_type, t: r.t, start: r.t, end: r.t,
-          status: "event", ticks: [], detail: "", seenOnly: true };
+        row = { type: "wait", key: "event-" + r.seq, ref: r.component_ref, name: r.event_type, t: r.t,
+          start: r.t, end: r.t, status: "event", ticks: [], detail: "", seenOnly: true, records: [], group };
         group.rows.push(row);
       }
       row.ticks.push(r.t);
+      row.records.push(r);
       // The row keeps the event that ended its wait, not the ones that follow.
       if (text && (row.end === null || row.seenOnly)) row.detail = text;
       if (row.seenOnly) row.end = r.t;
@@ -263,7 +294,8 @@ function render() {
         time = Math.max(0, end - row.start).toFixed(1) + " s";
       }
       for (const tick of row.ticks) lane += '<i class="tick" style="left:' + pct(tick) + '%"></i>';
-      html += '<div class="row"><div class="comp">' + comp + '</div><div class="cmd" title="' + esc(name + " " + row.detail) + '"><b>'
+      html += '<div class="row pick' + (row.key === selected ? " sel" : "") + '" data-key="' + esc(row.key)
+        + '"><div class="comp">' + comp + '</div><div class="cmd" title="' + esc(name + " " + row.detail) + '"><b>'
         + esc(name) + "</b> " + esc(row.detail) + '</div><div class="status c-' + tone + '">' + esc(text)
         + '</div><div class="time">' + time + '</div><div class="lane">' + lane + nowLine + "</div></div>";
     }
@@ -271,6 +303,40 @@ function render() {
   const atEnd = main.scrollHeight - main.scrollTop - main.clientHeight < 60;
   main.innerHTML = html;
   if (atEnd) main.scrollTop = main.scrollHeight;
+  inspect(groups, t0, now);
+}
+
+const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour12: false }) + "." + String(Math.floor((t % 1) * 1000)).padStart(3, "0");
+
+// The details of the selected row: what was sent, what came back, and when.
+function inspect(groups, t0, now) {
+  const panel = $("detail");
+  let row = null;
+  for (const g of groups) row = row || g.rows.find((x) => x.key === selected) || null;
+  if (!row) { panel.hidden = true; shown = ""; return; }
+  const [text, tone] = stateOf(row);
+  const end = row.end === null ? now : row.end;
+  const name = row.type === "wait" ? "wait for " + (row.name || "any event") : row.name;
+  const facts = [["Component", row.ref || "any"], [row.type === "wait" ? "Event" : "Command", row.name || "any"]];
+  if (row.type === "command") facts.push(["Command id", row.key]);
+  if (row.group.title) facts.push(["Step", row.group.title]);
+  if (row.start !== null) {
+    facts.push(["Started", clock(row.start) + "  (+" + (row.start - t0).toFixed(2) + " s)"]);
+    if (row.end !== null) facts.push(["Ended", clock(row.end) + "  (+" + (row.end - t0).toFixed(2) + " s)"]);
+    facts.push(["Duration", (end - row.start).toFixed(2) + " s" + (row.end === null ? ", so far" : "")]);
+  }
+  if (row.after && row.after.length) facts.push(["Runs after", row.after.join(", ")]);
+  let html = '<button id="close" aria-label="Close details">\u2715</button><h2>' + esc(name) + '</h2><div class="sub">'
+    + esc(row.ref || "any component") + ' · <span class="c-' + tone + '">' + esc(text) + "</span></div><dl>"
+    + facts.map(([k, v]) => "<dt>" + k + "</dt><dd>" + esc(v) + "</dd>").join("") + "</dl>";
+  html += "<h3>RECORDS OF THE SESSION</h3>";
+  for (const r of row.records) {
+    const { seq, t, kind, ...rest } = r;
+    html += '<div class="at">' + clock(t) + " · " + esc(kind) + "</div><pre>" + esc(JSON.stringify(rest, null, 2)) + "</pre>";
+  }
+  // The panel is rewritten only when it changes, so a selection or a scroll in it survives.
+  if (html !== shown) { const top = panel.scrollTop; panel.innerHTML = html; panel.scrollTop = top; shown = html; }
+  panel.hidden = false;
 }
 
 function connect() {
@@ -289,6 +355,15 @@ function connect() {
   };
 }
 
+$("main").addEventListener("click", (event) => {
+  const row = event.target.closest(".row.pick");
+  if (!row) return;
+  selected = selected === row.dataset.key ? null : row.dataset.key;
+  render();
+});
+$("detail").addEventListener("click", (event) => {
+  if (event.target.id === "close") { selected = null; render(); }
+});
 $("all").addEventListener("change", (event) => { showAll = event.target.checked; render(); });
 setInterval(render, 250);
 connect();
