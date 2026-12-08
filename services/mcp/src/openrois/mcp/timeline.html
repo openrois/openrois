@@ -8,8 +8,17 @@
   :root {
     --bg: #0b1017; --panel: #0f1620; --head: #162130; --line: #18222e; --rule: #223044;
     --text: #e6edf5; --muted: #9fb0c3; --blue: #3ea2ea; --cyan: #57d2ff; --green: #3ecf8e;
-    --orange: #f5a524; --red: #ff6b6b;
+    --orange: #f5a524; --red: #ff6b6b; --hover: #121c28; --sel: #14263a;
+    --ok-bg: #0f3d2e; --run-bg: #0d3a5c; --wait-bg: #3a2c0d; --bad-bg: #47191c;
+    color-scheme: dark;
     --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  :root[data-theme="light"] {
+    --bg: #f3f6fa; --panel: #ffffff; --head: #eaf1f8; --line: #e6ebf1; --rule: #cfd8e3;
+    --text: #0b1f33; --muted: #4d6076; --blue: #0070c0; --cyan: #0070c0; --green: #0b7a4b;
+    --orange: #a85d00; --red: #c62828; --hover: #f3f7fb; --sel: #e3f0fb;
+    --ok-bg: #d5f2e3; --run-bg: #d3e8fa; --wait-bg: #fde9c4; --bad-bg: #fbd9d9;
+    color-scheme: light;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
@@ -24,6 +33,8 @@
     border: 1px solid var(--rule); font-size: 12px; color: var(--muted); }
   .pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
   .pill.live i { background: var(--green); }
+  select { background: var(--panel); color: var(--text); border: 1px solid var(--rule); border-radius: 6px;
+    padding: 3px 6px; font: inherit; }
   label.opt { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted);
     min-height: 28px; cursor: pointer; }
   .legend { font-size: 12px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
@@ -45,8 +56,8 @@
   #close { float: right; background: none; border: 1px solid var(--rule); color: var(--muted);
     border-radius: 8px; min-width: 32px; min-height: 32px; cursor: pointer; font-size: 14px; }
   .row.pick { cursor: pointer; }
-  .row.pick:hover { background: #121c28; }
-  .row.sel { background: #14263a; box-shadow: inset 3px 0 0 var(--blue); }
+  .row.pick:hover { background: var(--hover); }
+  .row.sel { background: var(--sel); box-shadow: inset 3px 0 0 var(--blue); }
   .row { display: grid; grid-template-columns: 250px minmax(180px, 1.1fr) 84px 64px minmax(260px, 2fr);
     align-items: center; column-gap: 12px; padding: 0 24px; min-height: 40px;
     border-bottom: 1px solid var(--line); }
@@ -72,10 +83,10 @@
   .lane .grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
   .lane .now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--cyan); opacity: .7; }
   .bar { position: absolute; top: 9px; height: 22px; min-width: 4px; border-radius: 5px; border: 1px solid; }
-  .bar.ok { background: #0f3d2e; border-color: var(--green); }
-  .bar.run { background: #0d3a5c; border-color: var(--blue); }
-  .bar.wait { background: #3a2c0d; border-color: var(--orange); }
-  .bar.bad { background: #47191c; border-color: var(--red); }
+  .bar.ok { background: var(--ok-bg); border-color: var(--green); }
+  .bar.run { background: var(--run-bg); border-color: var(--blue); }
+  .bar.wait { background: var(--wait-bg); border-color: var(--orange); }
+  .bar.bad { background: var(--bad-bg); border-color: var(--red); }
   .tick { position: absolute; top: 15px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%;
     background: var(--orange); box-shadow: 0 0 0 2px var(--panel); }
   .c-ok { color: var(--green); } .c-run { color: var(--blue); } .c-wait { color: var(--orange); }
@@ -89,12 +100,15 @@
   <span id="scenario"></span>
   <span class="spacer"></span>
   <span class="legend">
-    <span><b style="background:#3ecf8e"></b>completed OK</span>
-    <span><b style="background:#3ea2ea"></b>running</span>
-    <span><b style="background:#f5a524"></b>waiting for an event</span>
-    <span><b style="background:#ff6b6b"></b>failed</span>
+    <span><b style="background:var(--green)"></b>completed OK</span>
+    <span><b style="background:var(--blue)"></b>running</span>
+    <span><b style="background:var(--orange)"></b>waiting for an event</span>
+    <span><b style="background:var(--red)"></b>failed</span>
   </span>
   <label class="opt"><input type="checkbox" id="all"> Show set_parameter</label>
+  <label class="opt">Theme
+    <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+  </label>
   <span class="pill" id="conn"><i></i><span>connecting</span></span>
 </header>
 <div id="body">
@@ -364,6 +378,19 @@ $("main").addEventListener("click", (event) => {
 $("detail").addEventListener("click", (event) => {
   if (event.target.id === "close") { selected = null; render(); }
 });
+// The theme follows the system until the viewer picks one, and the pick is remembered.
+const media = window.matchMedia("(prefers-color-scheme: light)");
+function applyTheme() {
+  const pick = localStorage.getItem("openrois-timeline-theme") || "system";
+  $("theme").value = pick;
+  document.documentElement.dataset.theme = pick === "system" ? (media.matches ? "light" : "dark") : pick;
+}
+$("theme").addEventListener("change", (event) => {
+  localStorage.setItem("openrois-timeline-theme", event.target.value);
+  applyTheme();
+});
+media.addEventListener("change", applyTheme);
+applyTheme();
 $("all").addEventListener("change", (event) => { showAll = event.target.checked; render(); });
 setInterval(render, 250);
 connect();

@@ -244,7 +244,8 @@ Each flag has an environment variable, and a flag overrides its variable.
 With `--timeline-port 8770`, the server serves a page at `http://127.0.0.1:8770` that draws
 what the session does as a waterfall, live: one row per command, from its start to its
 completion, and one row per wait, with a mark for each event. A click on a row opens its
-details: the ids, the times and the records behind it. The server holds the session
+details: the ids, the times and the records behind it. The page has a light and a dark
+theme, and follows the system until one is picked. The server holds the session
 that runs the commands, so the page shows only what this agent does.
 
 The option adds one tool, `timeline_step(title, start_when?, scenario?)`, with which an agent
