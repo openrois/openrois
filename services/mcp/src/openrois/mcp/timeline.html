@@ -112,6 +112,7 @@
   .cmd { font: 12px var(--ori-mono); color: var(--ori-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .time { font: 12px var(--ori-mono); color: var(--ori-muted); }
   .lane { position: relative; height: 40px; }
+  .lane .grid, .lane .now { pointer-events: none; }
   .lane .grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ori-surface-3); }
   .lane .now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ori-accent); opacity: .8; }
   .bar { position: absolute; top: 10px; height: 20px; min-width: 4px; border-radius: 5px; border: 1px solid; }
@@ -133,6 +134,12 @@
   .at { color: var(--ori-muted); font: 11.5px var(--ori-mono); margin-bottom: 3px; }
   .log-raw { margin: 0 0 10px; padding: 8px 12px; background: var(--ori-surface-2); border: 1px solid var(--ori-surface-3);
     border-radius: var(--ori-radius-sm); font: 12px/1.5 var(--ori-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  #tip { position: fixed; z-index: 20; max-width: 420px; padding: 8px 10px; background: var(--ori-ink); color: var(--ori-surface);
+    border-radius: var(--ori-radius-sm); box-shadow: var(--ori-shadow); font: 12px/1.5 var(--ori-mono); white-space: pre-line;
+    overflow-wrap: anywhere; pointer-events: none; }
+  #tip[hidden] { display: none; }
+  #tip::first-line { font-weight: 700; }
+  .bar:hover, .tick:hover { filter: brightness(1.15); }
   .footer { display: flex; gap: 12px; align-items: center; padding: 6px 20px; border-top: 1px solid var(--ori-border);
     background: var(--ori-surface); font-size: 12px; color: var(--ori-muted); }
   .footer a { color: var(--ori-primary); text-decoration: none; }
@@ -167,6 +174,7 @@
 </main>
 <aside id="detail" class="card" hidden></aside>
 </div>
+<div id="tip" role="tooltip" hidden></div>
 <footer class="footer">
   <span>OpenRoIS · Apache-2.0 · <a href="https://openrois.org" target="_blank" rel="noreferrer">openrois.org →</a></span>
   <span class="end">openrois-mcp · the commands, waits and events of one RoIS session</span>
@@ -273,7 +281,9 @@ function build() {
         if (r.entry && r.entry.kind === "event") {
           row.detail = detail(r.entry.results);
           const at = Date.parse(r.entry.time) / 1000;
-          if (!row.ticks.some((tick) => Math.abs(tick - at) < 0.05)) row.ticks.push(at);
+          if (!row.ticks.some((tick) => Math.abs(tick.t - at) < 0.05)) {
+            row.ticks.push({ t: at, name: r.entry.event_type, text: row.detail });
+          }
         }
       }
     } else if (r.kind === "event") {
@@ -296,7 +306,7 @@ function build() {
         }
         if (row.type === "event" && text) row.detail = text;
       }
-      row.ticks.push(r.t);
+      row.ticks.push({ t: r.t, name: r.event_type, text });
       row.records.push(r);
     }
   }
@@ -382,15 +392,22 @@ function render() {
           const left = pct(from);
           const until = to === null ? now : to;
           total += Math.max(0, until - from);
-          lane += '<i class="bar warn" style="left:' + left + "%;width:" + Math.max(0, pct(until) - left) + '%"></i>';
+          lane += '<i class="bar warn" data-tip="' + esc(tip(name, row.ref, to === null ? "Waiting" : text,
+            "from +" + (from - t0).toFixed(2) + " s, " + (until - from).toFixed(2) + " s" + (to === null ? " so far" : "")))
+            + '" style="left:' + left + "%;width:" + Math.max(0, pct(until) - left) + '%"></i>';
         }
         time = total.toFixed(1) + " s";
       } else if (row.start !== null) {
         const left = pct(row.start);
-        lane += '<i class="bar ' + tone + '" style="left:' + left + "%;width:" + Math.max(0, pct(end) - left) + '%"></i>';
+        lane += '<i class="bar ' + tone + '" data-tip="' + esc(tip(name + (row.detail ? " " + row.detail : ""), row.ref, text,
+          "from +" + (row.start - t0).toFixed(2) + " s, " + (end - row.start).toFixed(2) + " s" + (row.end === null ? " so far" : "")))
+          + '" style="left:' + left + "%;width:" + Math.max(0, pct(end) - left) + '%"></i>';
         time = Math.max(0, end - row.start).toFixed(1) + " s";
       }
-      for (const tick of row.ticks) lane += '<i class="tick" style="left:' + pct(tick) + '%"></i>';
+      for (const tick of row.ticks) {
+        lane += '<i class="tick" data-tip="' + esc(tip("Event " + tick.name, row.ref, tick.text, "at +" + (tick.t - t0).toFixed(2) + " s"))
+          + '" style="left:' + pct(tick.t) + '%"></i>';
+      }
       html += '<div class="row pick' + (row.key === selected ? " sel" : "") + '" data-key="' + esc(row.key)
         + '"><div class="comp">' + comp + '</div><div class="cmd" title="' + esc(name + " " + row.detail) + '"><span class="tag">'
         + esc(name) + "</span> " + esc(row.detail) + '</div><div><span class="pill ' + tone + '">' + esc(text)
@@ -400,7 +417,27 @@ function render() {
   const atEnd = main.scrollHeight - main.scrollTop - main.clientHeight < 60;
   main.innerHTML = html;
   if (atEnd) main.scrollTop = main.scrollHeight;
+  hover();
   inspect(groups, t0, now);
+}
+
+// The lines of a popover, without the empty ones.
+const tip = (...lines) => lines.filter(Boolean).join("\n");
+
+// The page redraws while a command runs, so the popover follows the pointer's place,
+// not the element it was over.
+let pointer = null;
+function hover() {
+  const box = $("tip");
+  const at = pointer && document.elementFromPoint(pointer.x, pointer.y);
+  const mark = at && at.closest ? at.closest("[data-tip]") : null;
+  if (!mark) { box.hidden = true; return; }
+  box.textContent = mark.dataset.tip;
+  box.hidden = false;
+  const width = box.offsetWidth;
+  const height = box.offsetHeight;
+  box.style.left = Math.max(8, Math.min(pointer.x + 14, window.innerWidth - width - 8)) + "px";
+  box.style.top = (pointer.y + 18 + height > window.innerHeight ? pointer.y - height - 10 : pointer.y + 18) + "px";
 }
 
 const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour12: false }) + "." + String(Math.floor((t % 1) * 1000)).padStart(3, "0");
@@ -455,6 +492,8 @@ function connect() {
   };
 }
 
+$("main").addEventListener("mousemove", (event) => { pointer = { x: event.clientX, y: event.clientY }; hover(); });
+$("main").addEventListener("mouseleave", () => { pointer = null; hover(); });
 $("main").addEventListener("click", (event) => {
   const row = event.target.closest(".row.pick");
   if (!row) return;
