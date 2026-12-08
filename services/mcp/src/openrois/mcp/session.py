@@ -1236,6 +1236,7 @@ class Session:
                     "wait_end",
                     wait_id=wait_id,
                     matched=found.kind if found is not None else None,
+                    entry=found.as_dict() if found is not None else None,
                 )
         if found is None:
             # The cursor is where the wait started, so a wait with another filter can pass

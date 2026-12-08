@@ -192,12 +192,20 @@ function build() {
       if (row) { row.end = r.t; row.status = r.status; row.records.push(r); }
     } else if (r.kind === "wait") {
       const previous = group.rows[group.rows.length - 1];
+      // Events of this kind that came before the wait in this step become its row.
+      const early = group.rows.find((x) => x.type === "event" && x.ref === r.component_ref && x.name === r.event_type);
       let row;
-      if (previous && previous.type === "wait" && previous.ref === r.component_ref && previous.name === r.event_type) {
+      if (early) {
+        row = early; row.type = "wait"; row.end = null; row.status = null; row.detail = "";
+        row.records.push(r); row.spans.push([r.t, null]);
+      } else if (previous && previous.type === "wait" && previous.ref === r.component_ref && previous.name === r.event_type) {
+        // A wait again for the same event continues the row as a new bar, so the time
+        // between the two waits is not drawn as waiting.
         row = previous; row.end = null; row.status = null; row.records.push(r);
+        row.spans.push([r.t, null]);
       } else {
         row = { type: "wait", key: r.wait_id, ref: r.component_ref, name: r.event_type, t: r.t, start: r.t,
-          end: null, status: null, ticks: [], detail: "", records: [r], group };
+          end: null, status: null, ticks: [], detail: "", records: [r], group, spans: [[r.t, null]] };
         group.rows.push(row);
       }
       waits.set(r.wait_id, row);
@@ -206,25 +214,36 @@ function build() {
       if (row) {
         row.end = r.t; row.status = r.matched === "event" ? "event" : r.matched || "timed out";
         row.records.push(r);
+        row.spans[row.spans.length - 1][1] = r.t;
+        // A wait can end on an event that arrived before it began, which no open wait took.
+        if (r.entry && r.entry.kind === "event") {
+          row.detail = detail(r.entry.results);
+          const at = Date.parse(r.entry.time) / 1000;
+          if (!row.ticks.some((tick) => Math.abs(tick - at) < 0.05)) row.ticks.push(at);
+        }
       }
     } else if (r.kind === "event") {
       const text = detail(r.results);
+      const fits = (x) => (!x.ref || x.ref === r.component_ref) && (!x.name || x.name === r.event_type);
+      // An event belongs to the wait that is open for it. The server records the event
+      // before the end of the wait it ends.
       let row = null;
-      for (const g of groups.slice().reverse()) {
-        row = g.rows.slice().reverse().find((x) => x.type === "wait"
-          && (!x.ref || x.ref === r.component_ref) && (!x.name || x.name === r.event_type));
-        if (row) break;
-      }
-      if (!row) {
-        row = { type: "wait", key: "event-" + r.seq, ref: r.component_ref, name: r.event_type, t: r.t,
-          start: r.t, end: r.t, status: "event", ticks: [], detail: "", seenOnly: true, records: [], group };
-        group.rows.push(row);
+      for (const g of groups) row = g.rows.find((x) => x.type === "wait" && x.end === null && fits(x)) || row;
+      if (row) {
+        if (text) row.detail = text;
+      } else {
+        // No wait is open: the event shows on the row of its kind in this step, as a mark only.
+        row = group.rows.find((x) => (x.type === "wait" || x.type === "event")
+          && x.ref === r.component_ref && x.name === r.event_type);
+        if (!row) {
+          row = { type: "event", key: "event-" + r.seq, ref: r.component_ref, name: r.event_type, t: r.t,
+            start: null, end: r.t, status: "event", ticks: [], detail: "", records: [], group, spans: [] };
+          group.rows.push(row);
+        }
+        if (row.type === "event" && text) row.detail = text;
       }
       row.ticks.push(r.t);
       row.records.push(r);
-      // The row keeps the event that ended its wait, not the ones that follow.
-      if (text && (row.end === null || row.seenOnly)) row.detail = text;
-      if (row.seenOnly) row.end = r.t;
     }
   }
   // A command of a sequence starts when the commands before it have ended.
@@ -242,6 +261,7 @@ function build() {
 }
 
 function stateOf(row) {
+  if (row.type === "event") return ["event", "wait"];
   if (row.type === "wait") {
     if (row.status === null) return ["waiting", "wait"];
     if (row.status === "event") return ["event", "wait"];
@@ -302,7 +322,16 @@ function render() {
       const end = row.end === null ? now : row.end;
       let lane = grid;
       let time = "";
-      if (row.start !== null) {
+      if (row.type === "wait") {
+        let total = 0;
+        for (const [from, to] of row.spans) {
+          const left = pct(from);
+          const until = to === null ? now : to;
+          total += Math.max(0, until - from);
+          lane += '<i class="bar wait" style="left:' + left + "%;width:" + Math.max(0, pct(until) - left) + '%"></i>';
+        }
+        time = total.toFixed(1) + " s";
+      } else if (row.start !== null) {
         const left = pct(row.start);
         lane += '<i class="bar ' + tone.replace("idle", "wait") + '" style="left:' + left + "%;width:" + Math.max(0, pct(end) - left) + '%"></i>';
         time = Math.max(0, end - row.start).toFixed(1) + " s";
@@ -331,7 +360,8 @@ function inspect(groups, t0, now) {
   const [text, tone] = stateOf(row);
   const end = row.end === null ? now : row.end;
   const name = row.type === "wait" ? "wait for " + (row.name || "any event") : row.name;
-  const facts = [["Component", row.ref || "any"], [row.type === "wait" ? "Event" : "Command", row.name || "any"]];
+  if (row.type === "wait") row.start = row.spans[0][0];
+  const facts = [["Component", row.ref || "any"], [row.type === "command" ? "Command" : "Event", row.name || "any"]];
   if (row.type === "command") facts.push(["Command id", row.key]);
   if (row.group.title) facts.push(["Step", row.group.title]);
   if (row.start !== null) {
