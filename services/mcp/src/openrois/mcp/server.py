@@ -16,6 +16,7 @@ from pydantic import Field
 from openrois.mcp import profiles
 from openrois.mcp.config import AUTO_BIND_DEFAULT, Settings
 from openrois.mcp.session import AgentError, ClientFactory, Session, connect_client
+from openrois.mcp.timeline import Timeline, serving
 
 INSTRUCTIONS = """\
 This server drives the physical robots, virtual avatars and digital services behind an OpenRoIS
@@ -44,6 +45,12 @@ gateway through the OMG RoIS Framework 2.0 interfaces.
    the valid ones.
 
 Values are plain JSON. The server types them from the component profile.
+"""
+
+TIMELINE_INSTRUCTIONS = """
+People watch this session on a timeline. When a task has several steps, call timeline_step
+before the commands and waits of each step, with a short title and what the step waits for,
+so they can follow. Pass scenario on the first step of a new task.
 """
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=True)
@@ -98,20 +105,66 @@ def build_server(
         session: An existing session to serve, for tests that inspect it.
     """
     rois = session or Session(settings, factory)
+    timeline: Timeline | None = None
+    if settings.timeline_port is not None:
+        timeline = rois.timeline or Timeline()
+        rois.timeline = timeline
 
     @asynccontextmanager
     async def lifespan(_server: MCPServer[Any]) -> AsyncIterator[Session]:
         try:
-            yield rois
+            if timeline is not None and settings.timeline_port is not None:
+                async with serving(timeline, settings.timeline_port):
+                    yield rois
+            else:
+                yield rois
         finally:
             await rois.shutdown()
 
     server: MCPServer[Any] = MCPServer(
         name="openrois",
         title="OpenRoIS",
-        instructions=INSTRUCTIONS,
+        instructions=INSTRUCTIONS + (TIMELINE_INSTRUCTIONS if timeline is not None else ""),
         lifespan=lifespan,
     )
+
+    if timeline is not None:
+        shown = timeline
+
+        @server.tool(annotations=ACTS)
+        async def timeline_step(
+            title: Annotated[
+                str, Field(description="The step in a few words, such as Greet the visitor")
+            ],
+            start_when: Annotated[
+                str,
+                Field(
+                    description=(
+                        "What the step waits for before its commands, in a few words, such "
+                        "as person_detected on reachy_mini with number at least 1. Empty: "
+                        "it starts at once"
+                    )
+                ),
+            ] = "",
+            scenario: Annotated[
+                str,
+                Field(
+                    description=(
+                        "Only on the first step of a new task: its name. Clears the "
+                        "timeline and titles it"
+                    )
+                ),
+            ] = "",
+        ) -> dict[str, Any]:
+            """Mark the start of a step on the timeline that people watch.
+
+            The commands, waits and events that follow are shown under this step until the
+            next one. It runs nothing on any component.
+            """
+            if scenario:
+                shown.reset(scenario)
+            entry = shown.record("step", title=title, start_when=start_when)
+            return {"step": title, "seq": entry["seq"]}
 
     # -- Discover -----------------------------------------------------------
 

@@ -237,6 +237,22 @@ Each flag has an environment variable, and a flag overrides its variable.
 | `--request-timeout` | `OPENROIS_MCP_REQUEST_TIMEOUT` | 30 | The wait for one RoIS reply, in seconds |
 | `--transport` | `OPENROIS_MCP_TRANSPORT` | `stdio` | `stdio` or `streamable-http` |
 | `--host`, `--port` | `OPENROIS_MCP_HOST`, `OPENROIS_MCP_PORT` | `127.0.0.1`, 8000 | Where streamable-http listens |
+| `--timeline-port PORT` | `OPENROIS_MCP_TIMELINE_PORT` | off | Serve the timeline of the session on this loopback port |
+
+## Timeline
+
+With `--timeline-port 8770`, the server serves a page at `http://127.0.0.1:8770` that draws
+what the session does as a waterfall, live: one row per command, from its start to its
+completion, and one row per wait, with a mark for each event. The server holds the session
+that runs the commands, so the page shows only what this agent does.
+
+The option adds one tool, `timeline_step(title, start_when?, scenario?)`, with which an agent
+names the steps of a task. The rows that follow appear under the step, next to what the step
+waited for. `scenario`, on the first step, clears the page and titles it. The tool runs
+nothing on any component.
+
+The page listens on loopback only and has no authentication. The records are also served
+as JSON at `/records` and as a server-sent event stream at `/events`.
 
 ## Not in This Version
 

@@ -44,6 +44,7 @@ from openrois.mcp import profiles, values
 from openrois.mcp.allow import AllowFilter
 from openrois.mcp.config import AUTO_BIND_DEFAULT, Settings
 from openrois.mcp.events import Entry, EventBuffer
+from openrois.mcp.timeline import Timeline, command_records
 
 logger = logging.getLogger("openrois.mcp")
 
@@ -271,6 +272,9 @@ class Session:
         self.settings = settings
         self.allow = AllowFilter(settings.allow)
         self.events = EventBuffer(settings.event_buffer)
+        #: Where the session records what it does for the timeline page. None: nowhere.
+        self.timeline: Timeline | None = None
+        self._waits = 0
         self._factory = factory
         self._client: Client | None = None
         self._open = False
@@ -438,9 +442,20 @@ class Session:
         else:
             self._early[params.command_id] = params.status.value
         self.events.append("completed", data)
+        if self.timeline is not None:
+            self.timeline.record(
+                "completed", command_id=params.command_id, status=params.status.value
+            )
 
     def _on_event(self, params: NotifyEventParams) -> None:
         ref, _ = self._subscriptions.get(params.subscribe_id, ("", ""))
+        if self.timeline is not None:
+            self.timeline.record(
+                "event",
+                event_type=params.event_type,
+                component_ref=ref,
+                results=values.decode(params.results),
+            )
         self.events.append(
             "event",
             {
@@ -854,6 +869,9 @@ class Session:
         except TransportError:
             await self._release_quietly(client, made)
             raise
+        if self.timeline is not None:
+            for record in command_records(steps, ids):
+                self.timeline.record("command", **record)
         for command_id, (ref, command_type) in zip(ids, order, strict=False):
             self._track(command_id, ref, command_type, since=cursor)
             if command_type == "start":
@@ -1205,7 +1223,20 @@ class Session:
             return not ref or entry.data.get("component_ref") == ref
 
         limit = max(0.0, min(timeout, self.settings.command_timeout))
-        found = await self.events.wait_for(start, matches, limit)
+        self._waits += 1
+        wait_id = f"wait-{self._waits}"
+        if self.timeline is not None:
+            self.timeline.record("wait", wait_id=wait_id, event_type=event_type, component_ref=ref)
+        found: Entry | None = None
+        try:
+            found = await self.events.wait_for(start, matches, limit)
+        finally:
+            if self.timeline is not None:
+                self.timeline.record(
+                    "wait_end",
+                    wait_id=wait_id,
+                    matched=found.kind if found is not None else None,
+                )
         if found is None:
             # The cursor is where the wait started, so a wait with another filter can pass
             # it as since and not skip an entry.

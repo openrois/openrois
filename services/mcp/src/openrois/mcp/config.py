@@ -42,6 +42,7 @@ class Settings:
         transport: How the agent reaches the server.
         host: The interface of the streamable-http transport.
         port: The port of the streamable-http transport.
+        timeline_port: Serve the timeline page on this loopback port. None: no timeline.
     """
 
     gateway_url: str = "ws://127.0.0.1:8765"
@@ -54,6 +55,7 @@ class Settings:
     transport: Transport = "stdio"
     host: str = "127.0.0.1"
     port: int = 8000
+    timeline_port: int | None = None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -87,6 +89,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--transport", choices=["stdio", "streamable-http"])
     parser.add_argument("--host", help="interface of the streamable-http transport")
     parser.add_argument("--port", type=int, help="port of the streamable-http transport")
+    parser.add_argument(
+        "--timeline-port",
+        type=int,
+        metavar="PORT",
+        help="serve a timeline of the session on this loopback port",
+    )
     parser.add_argument("--version", action="store_true", help="print the version and exit")
     return parser
 
@@ -132,6 +140,14 @@ def load_settings(args: argparse.Namespace, environ: Mapping[str, str] | None = 
     # Zero or less turns the idle release off, which is the default.
     idle = idle_seconds if idle_seconds > 0 else None
 
+    timeline_raw = pick(args.timeline_port, "TIMELINE_PORT")
+    try:
+        timeline_port = int(timeline_raw) if timeline_raw else None
+    except ValueError as exc:
+        raise ConfigError(f"timeline_port must be a port number, not {timeline_raw!r}") from exc
+    if timeline_port is not None and not 0 < timeline_port < 65536:
+        raise ConfigError(f"timeline_port must be a port number, not {timeline_raw!r}")
+
     transport = pick(args.transport, "TRANSPORT") or defaults.transport
     if transport not in ("stdio", "streamable-http"):
         raise ConfigError(f"transport must be stdio or streamable-http, not {transport!r}")
@@ -147,4 +163,5 @@ def load_settings(args: argparse.Namespace, environ: Mapping[str, str] | None = 
         transport="stdio" if transport == "stdio" else "streamable-http",
         host=pick(args.host, "HOST") or defaults.host,
         port=int(number(args.port, "PORT", defaults.port)),
+        timeline_port=timeline_port,
     )

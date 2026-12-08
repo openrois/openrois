@@ -24,6 +24,8 @@ dependencies = [
     "openrois-interfaces>=0.1.0,<0.2",
     "openrois-sdk>=0.1.0,<0.2",
     "pydantic>=2.10",
+    "starlette>=0.40",
+    "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A timeline of the session, off by default. With `--timeline-port`, or `OPENROIS_MCP_TIMELINE_PORT`, the server serves a page on loopback that draws each command, wait and event of the session as a waterfall, live, and offers the tool `timeline_step`, with which an agent names the steps of a task. `openrois-mcp` now requires `starlette` and `uvicorn` directly.
+
 ### Changed
 
 - The server instructions and the package description say "digital services" where they said "AI services".

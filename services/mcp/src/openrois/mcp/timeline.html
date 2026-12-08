@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenRoIS Timeline</title>
+<style>
+  :root {
+    --bg: #0b1017; --panel: #0f1620; --head: #162130; --line: #18222e; --rule: #223044;
+    --text: #e6edf5; --muted: #9fb0c3; --blue: #3ea2ea; --cyan: #57d2ff; --green: #3ecf8e;
+    --orange: #f5a524; --red: #ff6b6b;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.4 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 20px 32px 12px; }
+  h1 { margin: 0; font-size: 22px; font-weight: 700; }
+  #scenario { color: var(--muted); font-size: 15px; }
+  .spacer { flex: 1; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+    border: 1px solid var(--rule); font-size: 12px; color: var(--muted); }
+  .pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
+  .pill.live i { background: var(--green); }
+  label.opt { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted);
+    min-height: 28px; cursor: pointer; }
+  .legend { font-size: 12px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
+  .legend b { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
+  main { flex: 1; min-height: 0; margin: 0 24px 24px; background: var(--panel); border-radius: 14px;
+    overflow: auto; }
+  .row { display: grid; grid-template-columns: 250px minmax(180px, 1.1fr) 84px 64px minmax(260px, 2fr);
+    align-items: center; column-gap: 12px; padding: 0 24px; min-height: 40px;
+    border-bottom: 1px solid var(--line); }
+  .row.cols { position: sticky; top: 0; z-index: 2; background: var(--panel); min-height: 36px;
+    font-size: 11px; font-weight: 600; letter-spacing: .08em; color: var(--muted);
+    border-bottom: 1px solid var(--rule); }
+  .axis { position: relative; height: 16px; font-family: var(--mono); font-weight: 400; letter-spacing: 0; }
+  .axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .step { display: flex; align-items: baseline; gap: 14px; margin: 6px 12px 0; padding: 7px 12px;
+    background: var(--head); border-radius: 8px; }
+  .step .name { font-weight: 600; white-space: nowrap; }
+  .step .when { color: var(--muted); font-size: 12px; flex: 1; min-width: 0; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; }
+  .step .when em { color: var(--orange); font-style: normal; }
+  .step .state { font-size: 12px; font-weight: 600; }
+  .comp { padding-left: 16px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .comp span { color: var(--muted); }
+  .cmd { font: 12px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cmd b { color: var(--text); font-weight: 500; }
+  .status { font-size: 12px; font-weight: 600; }
+  .time { font: 12px var(--mono); color: var(--muted); }
+  .lane { position: relative; height: 40px; }
+  .lane .grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
+  .lane .now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--cyan); opacity: .7; }
+  .bar { position: absolute; top: 9px; height: 22px; min-width: 4px; border-radius: 5px; border: 1px solid; }
+  .bar.ok { background: #0f3d2e; border-color: var(--green); }
+  .bar.run { background: #0d3a5c; border-color: var(--blue); }
+  .bar.wait { background: #3a2c0d; border-color: var(--orange); }
+  .bar.bad { background: #47191c; border-color: var(--red); }
+  .tick { position: absolute; top: 15px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%;
+    background: var(--orange); box-shadow: 0 0 0 2px var(--panel); }
+  .c-ok { color: var(--green); } .c-run { color: var(--blue); } .c-wait { color: var(--orange); }
+  .c-bad { color: var(--red); } .c-idle { color: var(--muted); }
+  #empty { padding: 72px 24px; text-align: center; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>OpenRoIS Timeline</h1>
+  <span id="scenario"></span>
+  <span class="spacer"></span>
+  <span class="legend">
+    <span><b style="background:#3ecf8e"></b>completed OK</span>
+    <span><b style="background:#3ea2ea"></b>running</span>
+    <span><b style="background:#f5a524"></b>waiting for an event</span>
+    <span><b style="background:#ff6b6b"></b>failed</span>
+  </span>
+  <label class="opt"><input type="checkbox" id="all"> Show set_parameter</label>
+  <span class="pill" id="conn"><i></i><span>connecting</span></span>
+</header>
+<main id="main">
+  <div id="empty">Waiting for the agent. The commands, waits and events of its session appear here.</div>
+</main>
+<script>
+"use strict";
+const records = [];
+const seen = new Set();
+let showAll = false;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function show(value) {
+  if (Array.isArray(value)) return value.map(show).join(", ");
+  if (value !== null && typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function detail(args) {
+  // Event results arrive as a list of named values. The timestamp is on the axis already.
+  if (Array.isArray(args)) {
+    args = Object.fromEntries(args.filter((x) => x && x.name !== "timestamp").map((x) => [x.name, x.value]));
+    return Object.keys(args).map((key) => key + "=" + show(args[key])).join(", ");
+  }
+  const keys = Object.keys(args || {});
+  if (!keys.length) return "";
+  if (keys.length === 1) {
+    const value = args[keys[0]];
+    return typeof value === "string" ? "“" + value + "”" : show(value);
+  }
+  return keys.map((key) => key + "=" + show(args[key])).join(", ");
+}
+
+// Turn the records into groups of rows. A group is a step the agent named.
+function build() {
+  let scenario = "";
+  let groups = [{ title: null, rows: [] }];
+  const commands = new Map();
+  const waits = new Map();
+  const pending = new Map();
+  let first = null;
+  let last = null;
+  for (const r of records) {
+    if (r.kind === "reset") {
+      scenario = r.scenario || "";
+      groups = [{ title: null, rows: [] }];
+      commands.clear(); waits.clear(); pending.clear();
+      first = null; last = null;
+      continue;
+    }
+    if (first === null) first = r.t;
+    last = r.t;
+    const group = groups[groups.length - 1];
+    if (r.kind === "step") {
+      groups.push({ title: r.title, when: r.start_when || "", rows: [] });
+    } else if (r.kind === "command") {
+      const row = { type: "command", ref: r.component_ref, name: r.command_type, t: r.t,
+        after: r.after || [], end: null, status: null, ticks: [], hidden: false, detail: detail(r.arguments) };
+      if (r.command_type === "set_parameter") {
+        pending.set(r.component_ref, row.detail);
+        row.hidden = true;
+      } else if (!row.detail && pending.has(r.component_ref)) {
+        row.detail = pending.get(r.component_ref);
+        pending.delete(r.component_ref);
+      }
+      commands.set(r.command_id, row);
+      group.rows.push(row);
+    } else if (r.kind === "completed") {
+      const row = commands.get(r.command_id);
+      if (row) { row.end = r.t; row.status = r.status; }
+    } else if (r.kind === "wait") {
+      const previous = group.rows[group.rows.length - 1];
+      let row;
+      if (previous && previous.type === "wait" && previous.ref === r.component_ref && previous.name === r.event_type) {
+        row = previous; row.end = null; row.status = null;
+      } else {
+        row = { type: "wait", ref: r.component_ref, name: r.event_type, t: r.t, start: r.t, end: null,
+          status: null, ticks: [], detail: "" };
+        group.rows.push(row);
+      }
+      waits.set(r.wait_id, row);
+    } else if (r.kind === "wait_end") {
+      const row = waits.get(r.wait_id);
+      if (row) { row.end = r.t; row.status = r.matched === "event" ? "event" : r.matched || "timed out"; }
+    } else if (r.kind === "event") {
+      const text = detail(r.results);
+      let row = null;
+      for (const g of groups.slice().reverse()) {
+        row = g.rows.slice().reverse().find((x) => x.type === "wait"
+          && (!x.ref || x.ref === r.component_ref) && (!x.name || x.name === r.event_type));
+        if (row) break;
+      }
+      if (!row) {
+        row = { type: "wait", ref: r.component_ref, name: r.event_type, t: r.t, start: r.t, end: r.t,
+          status: "event", ticks: [], detail: "", seenOnly: true };
+        group.rows.push(row);
+      }
+      row.ticks.push(r.t);
+      // The row keeps the event that ended its wait, not the ones that follow.
+      if (text && (row.end === null || row.seenOnly)) row.detail = text;
+      if (row.seenOnly) row.end = r.t;
+    }
+  }
+  // A command of a sequence starts when the commands before it have ended.
+  for (const row of commands.values()) {
+    let start = row.t;
+    for (const id of row.after) {
+      const before = commands.get(id);
+      if (!before) continue;
+      if (before.end === null) { start = null; break; }
+      start = Math.max(start, before.end);
+    }
+    row.start = start;
+  }
+  return { scenario, groups, first, last };
+}
+
+function stateOf(row) {
+  if (row.type === "wait") {
+    if (row.status === null) return ["waiting", "wait"];
+    if (row.status === "event") return ["event", "wait"];
+    if (row.status === "timed out") return ["timed out", "idle"];
+    return [row.status, "bad"];
+  }
+  if (row.status === "OK") return ["OK", "ok"];
+  if (row.status !== null) return [row.status, "bad"];
+  if (row.start === null) return ["queued", "idle"];
+  return ["running", "run"];
+}
+
+function render() {
+  const model = build();
+  $("scenario").textContent = model.scenario;
+  const main = $("main");
+  const groups = model.groups.filter((g) => g.title !== null || g.rows.length);
+  if (!groups.length) {
+    main.innerHTML = '<div id="empty">Waiting for the agent. The commands, waits and events of its session appear here.</div>';
+    return;
+  }
+  const visible = (row) => showAll || !row.hidden;
+  const open = groups.some((g) => g.rows.some((row) => row.end === null));
+  const wall = Date.now() / 1000;
+  // The line of the present moves only while something runs, so an idle view stays put.
+  const now = open ? wall : Math.min(wall, model.last + 1);
+  const t0 = model.first;
+  const raw = Math.max(20, now - t0 + 3);
+  const unit = raw <= 60 ? 10 : raw <= 180 ? 30 : raw <= 600 ? 60 : 300;
+  const span = Math.ceil(raw / unit) * unit;
+  const pct = (t) => Math.max(0, Math.min(100, ((t - t0) / span) * 100));
+  let marks = "";
+  let grid = "";
+  for (let s = 0; s <= span; s += unit) {
+    const label = s < 120 ? s + " s" : Math.round(s / 60) + " min";
+    marks += '<span style="left:' + (s / span) * 100 + '%">' + label + "</span>";
+    grid += '<i class="grid" style="left:' + (s / span) * 100 + '%"></i>';
+  }
+  const nowLine = '<i class="now" style="left:' + pct(now) + '%"></i>';
+  let html = '<div class="row cols"><div>ENGINE · COMPONENT</div><div>COMMAND / EVENT</div><div>STATUS</div>'
+    + '<div>TIME</div><div class="axis">' + marks + "</div></div>";
+  let number = 0;
+  groups.forEach((group, index) => {
+    const rows = group.rows.filter(visible);
+    if (group.title !== null) {
+      number += 1;
+      const running = group.rows.some((row) => row.end === null);
+      const state = running ? ["running", "run"] : rows.length || index < groups.length - 1 ? ["done", "ok"] : ["starting", "idle"];
+      html += '<div class="step"><span class="name">Step ' + number + " · " + esc(group.title) + "</span>"
+        + '<span class="when">' + (group.when ? "<em>starts when</em> " + esc(group.when) : "") + "</span>"
+        + '<span class="state c-' + state[1] + '">' + state[0] + "</span></div>";
+    }
+    for (const row of rows) {
+      const [text, tone] = stateOf(row);
+      const parts = (row.ref || "any component").split("/");
+      const comp = "<b>" + esc(parts[0]) + "</b>" + (parts[1] ? " <span>· " + esc(parts.slice(1).join("/")) + "</span>" : "");
+      const name = row.type === "wait" ? "wait for " + (row.name || "any event") : row.name;
+      const end = row.end === null ? now : row.end;
+      let lane = grid;
+      let time = "";
+      if (row.start !== null) {
+        const left = pct(row.start);
+        lane += '<i class="bar ' + tone.replace("idle", "wait") + '" style="left:' + left + "%;width:" + Math.max(0, pct(end) - left) + '%"></i>';
+        time = Math.max(0, end - row.start).toFixed(1) + " s";
+      }
+      for (const tick of row.ticks) lane += '<i class="tick" style="left:' + pct(tick) + '%"></i>';
+      html += '<div class="row"><div class="comp">' + comp + '</div><div class="cmd" title="' + esc(name + " " + row.detail) + '"><b>'
+        + esc(name) + "</b> " + esc(row.detail) + '</div><div class="status c-' + tone + '">' + esc(text)
+        + '</div><div class="time">' + time + '</div><div class="lane">' + lane + nowLine + "</div></div>";
+    }
+  });
+  const atEnd = main.scrollHeight - main.scrollTop - main.clientHeight < 60;
+  main.innerHTML = html;
+  if (atEnd) main.scrollTop = main.scrollHeight;
+}
+
+function connect() {
+  const source = new EventSource("events");
+  source.onopen = () => { $("conn").className = "pill live"; $("conn").lastElementChild.textContent = "live"; };
+  source.onerror = () => { $("conn").className = "pill"; $("conn").lastElementChild.textContent = "reconnecting"; };
+  source.onmessage = (message) => {
+    const record = JSON.parse(message.data);
+    // A server that restarted numbers its records from 1 again.
+    if (record.seq === 1 && records.length && records[0].t !== record.t) { records.length = 0; seen.clear(); }
+    const key = record.seq + ":" + record.t;
+    if (seen.has(key)) return;
+    seen.add(key);
+    records.push(record);
+    render();
+  };
+}
+
+$("all").addEventListener("change", (event) => { showAll = event.target.checked; render(); });
+setInterval(render, 250);
+connect();
+</script>
+</body>
+</html>
