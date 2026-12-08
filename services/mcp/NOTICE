@@ -5,3 +5,10 @@ OpenRoIS is developed by Coarobo GK (https://coarobo.com/)
 and the OpenRoIS community (https://openrois.org/).
 
 OpenRoIS is a trademark of Coarobo GK.
+
+The timeline page of openrois-mcp ships these fonts under the SIL Open Font License 1.1,
+with the license next to each font in src/openrois/mcp/static/fonts:
+
+- Inter, Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+- JetBrains Mono, Copyright 2020 The JetBrains Mono Project Authors
+  (https://github.com/JetBrains/JetBrainsMono)

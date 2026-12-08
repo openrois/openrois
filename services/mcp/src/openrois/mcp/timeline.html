@@ -5,118 +5,172 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenRoIS Timeline</title>
 <style>
+  /*
+   * The palette and the type are those of the OpenRoIS Inspector and openrois.org:
+   * #0070C0 in light mode and #3EA2EA in dark mode, Inter for text and JetBrains Mono
+   * for code. Dark mode follows prefers-color-scheme unless the switch sets data-theme.
+   */
+  @font-face { font-family: "Inter"; src: url("static/fonts/inter/InterVariable.woff2") format("woff2");
+    font-weight: 100 900; font-style: normal; font-display: swap; }
+  @font-face { font-family: "JetBrains Mono"; src: url("static/fonts/jetbrains-mono/JetBrainsMono-Regular.woff2") format("woff2");
+    font-weight: 400; font-style: normal; font-display: swap; }
+  @font-face { font-family: "JetBrains Mono"; src: url("static/fonts/jetbrains-mono/JetBrainsMono-Medium.woff2") format("woff2");
+    font-weight: 500 700; font-style: normal; font-display: swap; }
   :root {
-    --bg: #0b1017; --panel: #0f1620; --head: #162130; --line: #18222e; --rule: #223044;
-    --text: #e6edf5; --muted: #9fb0c3; --blue: #3ea2ea; --cyan: #57d2ff; --green: #3ecf8e;
-    --orange: #f5a524; --red: #ff6b6b; --hover: #121c28; --sel: #14263a;
-    --ok-bg: #0f3d2e; --run-bg: #0d3a5c; --wait-bg: #3a2c0d; --bad-bg: #47191c;
-    color-scheme: dark;
-    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  }
-  :root[data-theme="light"] {
-    --bg: #f3f6fa; --panel: #ffffff; --head: #eaf1f8; --line: #e6ebf1; --rule: #cfd8e3;
-    --text: #0b1f33; --muted: #4d6076; --blue: #0070c0; --cyan: #0070c0; --green: #0b7a4b;
-    --orange: #a85d00; --red: #c62828; --hover: #f3f7fb; --sel: #e3f0fb;
-    --ok-bg: #d5f2e3; --run-bg: #d3e8fa; --wait-bg: #fde9c4; --bad-bg: #fbd9d9;
+    --ori-primary: #0070c0; --ori-primary-soft: rgba(0, 112, 192, 0.1); --ori-accent: #00b0f0;
+    --ori-brand-gradient: linear-gradient(90deg, #0070c0 0%, #00b0f0 55%, #57d2ff 100%);
+    --ori-bg: #f6f8fb; --ori-surface: #ffffff; --ori-surface-2: #f6f8fb; --ori-surface-3: #eef2f7;
+    --ori-ink: #0b1f33; --ori-muted: #56657a; --ori-border: #e3e8ef;
+    --ori-shadow: 0 1px 2px rgba(11, 31, 51, 0.06), 0 4px 16px rgba(11, 31, 51, 0.06);
+    --ori-ok: #1f7a3a; --ori-ok-soft: rgba(46, 160, 67, 0.12);
+    --ori-warn: #9a6700; --ori-warn-soft: rgba(212, 167, 44, 0.16);
+    --ori-bad: #b42318; --ori-bad-soft: rgba(217, 45, 32, 0.1);
+    --ori-idle: #4a5a6e; --ori-idle-soft: rgba(110, 125, 145, 0.12);
+    --ori-run: #0070c0; --ori-run-soft: rgba(0, 112, 192, 0.1);
+    --ori-font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --ori-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --ori-radius: 14px; --ori-radius-sm: 8px;
     color-scheme: light;
   }
+  :root[data-theme="dark"] {
+    --ori-primary: #3ea2ea; --ori-primary-soft: rgba(62, 162, 234, 0.14);
+    --ori-brand-gradient: linear-gradient(90deg, #3ea2ea 0%, #4abaf4 55%, #57d2ff 100%);
+    --ori-bg: #0b1017; --ori-surface: #111823; --ori-surface-2: #0c121b; --ori-surface-3: #18212e;
+    --ori-ink: #e8eef6; --ori-muted: #9aa8ba; --ori-border: #243142;
+    --ori-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.3);
+    --ori-ok: #56d364; --ori-warn: #e3b341; --ori-bad: #ff7b72; --ori-bad-soft: rgba(255, 123, 114, 0.12);
+    --ori-idle: #9aa8ba; --ori-run: #3ea2ea; --ori-run-soft: rgba(62, 162, 234, 0.14);
+    color-scheme: dark;
+  }
   * { box-sizing: border-box; }
-  html, body { height: 100%; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-    font: 14px/1.4 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
-    display: flex; flex-direction: column; }
-  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 20px 32px 12px; }
-  h1 { margin: 0; font-size: 22px; font-weight: 700; }
-  #scenario { color: var(--muted); font-size: 15px; }
-  .spacer { flex: 1; }
-  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
-    border: 1px solid var(--rule); font-size: 12px; color: var(--muted); }
-  .pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
-  .pill.live i { background: var(--green); }
-  select { background: var(--panel); color: var(--text); border: 1px solid var(--rule); border-radius: 6px;
-    padding: 3px 6px; font: inherit; }
-  label.opt { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted);
-    min-height: 28px; cursor: pointer; }
-  .legend { font-size: 12px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
-  .legend b { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
-  #body { flex: 1; min-height: 0; display: flex; gap: 16px; margin: 0 24px 24px; }
-  main { flex: 1; min-width: 0; background: var(--panel); border-radius: 14px; overflow: auto; }
-  aside { width: 400px; flex: none; background: var(--panel); border-radius: 14px; overflow: auto;
-    padding: 18px 20px; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--ori-bg); color: var(--ori-ink); font-family: var(--ori-font); font-size: 14px;
+    line-height: 1.5; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; }
+  button, select, input { font: inherit; color: inherit; }
+  .header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 10px 20px;
+    background: var(--ori-surface); border-bottom: 1px solid var(--ori-border); position: relative; }
+  .header::after { content: ""; position: absolute; inset: auto 0 -1px 0; height: 2px;
+    background: var(--ori-brand-gradient); opacity: 0.85; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ori-ink); white-space: nowrap; }
+  .brand img { width: 28px; height: 28px; }
+  .wordmark { display: flex; align-items: center; gap: 10px; font-size: 1.12rem; font-weight: 700; letter-spacing: -0.01em; }
+  .wordmark .rule { width: 1px; height: 18px; background: var(--ori-border); }
+  .wordmark .product { font-weight: 500; color: var(--ori-muted); }
+  .eyebrow { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px;
+    border: 1px solid var(--ori-border); font-size: 11.5px; font-weight: 600; color: var(--ori-muted); white-space: nowrap; }
+  .eyebrow::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: #00b0f0; }
+  .hint { color: var(--ori-muted); font-size: 12.5px; }
+  .mono { font-family: var(--ori-mono); }
+  .header-end { margin-left: auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; min-height: 28px; }
+  .segmented { display: inline-flex; border: 1px solid var(--ori-border); border-radius: var(--ori-radius-sm); overflow: hidden; }
+  .segmented button { border: 0; background: transparent; padding: 5px 10px; cursor: pointer; color: var(--ori-muted); font-size: 12.5px; }
+  .segmented button[aria-pressed="true"] { background: var(--ori-primary-soft); color: var(--ori-primary); font-weight: 600; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12.5px; border-radius: var(--ori-radius-sm);
+    border: 1px solid var(--ori-border); background: var(--ori-surface); cursor: pointer; font-weight: 600; white-space: nowrap;
+    color: inherit; text-decoration: none; }
+  .btn:hover { border-color: var(--ori-primary); color: var(--ori-primary); }
+  .btn-ghost { border-color: transparent; background: transparent; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px; border-radius: 999px; font-size: 12px;
+    font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .pill.ok { color: var(--ori-ok); background: var(--ori-ok-soft); }
+  .pill.warn { color: var(--ori-warn); background: var(--ori-warn-soft); }
+  .pill.bad { color: var(--ori-bad); background: var(--ori-bad-soft); }
+  .pill.idle { color: var(--ori-idle); background: var(--ori-idle-soft); }
+  .pill.run { color: var(--ori-run); background: var(--ori-run-soft); }
+  .pill.run::before { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.3; } }
+  @media (prefers-reduced-motion: reduce) { .pill.run::before { animation: none; } }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 6px; font-family: var(--ori-mono); font-size: 0.74rem;
+    font-weight: 500; color: var(--ori-primary); background: color-mix(in srgb, var(--ori-primary) 8%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ori-primary) 20%, transparent); white-space: nowrap; line-height: 1.6; }
+  .kicker { font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--ori-primary); }
+  .card { background: var(--ori-surface); border: 1px solid var(--ori-border); border-radius: var(--ori-radius); box-shadow: var(--ori-shadow); }
+  .card-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--ori-border); }
+  .card-head h3 { margin: 0; font-size: 14px; }
+  .card-head .end { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .card-body { padding: 14px 16px; }
+  #body { flex: 1; min-height: 0; display: flex; gap: 16px; padding: 20px; }
+  main { flex: 1; min-width: 0; overflow: auto; }
+  aside { width: 420px; flex: none; overflow: auto; }
   aside[hidden] { display: none; }
-  aside h2 { margin: 0 0 2px; font-size: 16px; }
-  aside .sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
-  aside h3 { margin: 18px 0 6px; font-size: 11px; letter-spacing: .08em; color: var(--muted); }
-  aside dl { display: grid; grid-template-columns: 96px 1fr; gap: 6px 10px; margin: 0; font-size: 13px; }
-  aside dt { color: var(--muted); } aside dd { margin: 0; font-family: var(--mono); font-size: 12px;
-    overflow-wrap: anywhere; }
-  aside pre { margin: 0 0 8px; padding: 10px 12px; background: var(--bg); border-radius: 8px;
-    font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-  aside .at { color: var(--muted); font: 11px var(--mono); margin-bottom: 3px; }
-  #close { float: right; background: none; border: 1px solid var(--rule); color: var(--muted);
-    border-radius: 8px; min-width: 32px; min-height: 32px; cursor: pointer; font-size: 14px; }
-  .row.pick { cursor: pointer; }
-  .row.pick:hover { background: var(--hover); }
-  .row.sel { background: var(--sel); box-shadow: inset 3px 0 0 var(--blue); }
-  .row { display: grid; grid-template-columns: 250px minmax(180px, 1.1fr) 84px 64px minmax(260px, 2fr);
-    align-items: center; column-gap: 12px; padding: 0 24px; min-height: 40px;
-    border-bottom: 1px solid var(--line); }
-  .row.cols { position: sticky; top: 0; z-index: 2; background: var(--panel); min-height: 36px;
-    font-size: 11px; font-weight: 600; letter-spacing: .08em; color: var(--muted);
-    border-bottom: 1px solid var(--rule); }
-  .axis { position: relative; height: 16px; font-family: var(--mono); font-weight: 400; letter-spacing: 0; }
+  .legend { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row { display: grid; grid-template-columns: 240px minmax(190px, 1.1fr) 96px 60px minmax(260px, 2fr);
+    align-items: center; column-gap: 12px; padding: 0 16px; min-height: 40px; border-bottom: 1px solid var(--ori-surface-3); }
+  .row.cols { position: sticky; top: 0; z-index: 2; background: var(--ori-surface); min-height: 36px; font-size: 12px;
+    font-weight: 600; color: var(--ori-muted); border-bottom: 1px solid var(--ori-border);
+    border-radius: var(--ori-radius) var(--ori-radius) 0 0; }
+  .axis { position: relative; height: 16px; font-family: var(--ori-mono); font-weight: 400; font-size: 11.5px; }
   .axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
-  .step { display: flex; align-items: baseline; gap: 14px; margin: 6px 12px 0; padding: 7px 12px;
-    background: var(--head); border-radius: 8px; }
+  .step { display: flex; align-items: baseline; gap: 12px; padding: 9px 16px; background: var(--ori-surface-2);
+    border-bottom: 1px solid var(--ori-border); }
   .step .name { font-weight: 600; white-space: nowrap; }
-  .step .when { color: var(--muted); font-size: 12px; flex: 1; min-width: 0; overflow: hidden;
-    text-overflow: ellipsis; white-space: nowrap; }
-  .step .when em { color: var(--orange); font-style: normal; }
-  .step .state { font-size: 12px; font-weight: 600; }
-  .comp { padding-left: 16px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .comp span { color: var(--muted); }
-  .cmd { font: 12px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cmd b { color: var(--text); font-weight: 500; }
-  .status { font-size: 12px; font-weight: 600; }
-  .time { font: 12px var(--mono); color: var(--muted); }
+  .step .when { color: var(--ori-muted); font-size: 12.5px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .comp { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .comp span { color: var(--ori-muted); font-weight: 400; }
+  .cmd { font: 12px var(--ori-mono); color: var(--ori-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .time { font: 12px var(--ori-mono); color: var(--ori-muted); }
   .lane { position: relative; height: 40px; }
-  .lane .grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
-  .lane .now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--cyan); opacity: .7; }
-  .bar { position: absolute; top: 9px; height: 22px; min-width: 4px; border-radius: 5px; border: 1px solid; }
-  .bar.ok { background: var(--ok-bg); border-color: var(--green); }
-  .bar.run { background: var(--run-bg); border-color: var(--blue); }
-  .bar.wait { background: var(--wait-bg); border-color: var(--orange); }
-  .bar.bad { background: var(--bad-bg); border-color: var(--red); }
-  .tick { position: absolute; top: 15px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%;
-    background: var(--orange); box-shadow: 0 0 0 2px var(--panel); }
-  .c-ok { color: var(--green); } .c-run { color: var(--blue); } .c-wait { color: var(--orange); }
-  .c-bad { color: var(--red); } .c-idle { color: var(--muted); }
-  #empty { padding: 72px 24px; text-align: center; color: var(--muted); }
+  .lane .grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ori-surface-3); }
+  .lane .now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ori-accent); opacity: .8; }
+  .bar { position: absolute; top: 10px; height: 20px; min-width: 4px; border-radius: 5px; border: 1px solid; }
+  .bar.ok { background: var(--ori-ok-soft); border-color: var(--ori-ok); }
+  .bar.run { background: var(--ori-run-soft); border-color: var(--ori-run); }
+  .bar.warn, .bar.idle { background: var(--ori-warn-soft); border-color: var(--ori-warn); }
+  .bar.bad { background: var(--ori-bad-soft); border-color: var(--ori-bad); }
+  .tick { position: absolute; top: 15px; width: 10px; height: 10px; margin-left: -5px; background: var(--ori-accent);
+    transform: rotate(45deg); border-radius: 2px; box-shadow: 0 0 0 2px var(--ori-surface); }
+  .row.pick { cursor: pointer; }
+  .row.pick:hover { background: var(--ori-surface-2); }
+  .row.sel, .row.sel:hover { background: var(--ori-primary-soft); box-shadow: inset 3px 0 0 var(--ori-primary); }
+  #empty { padding: 72px 24px; text-align: center; color: var(--ori-muted); }
+  .kv { display: grid; grid-template-columns: 104px 1fr; gap: 6px 10px; margin: 0; font-size: 13px; }
+  .kv dt { color: var(--ori-muted); }
+  .kv dd { margin: 0; overflow-wrap: anywhere; font-family: var(--ori-mono); font-size: 12px; }
+  .sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  aside h4 { margin: 18px 0 8px; }
+  .at { color: var(--ori-muted); font: 11.5px var(--ori-mono); margin-bottom: 3px; }
+  .log-raw { margin: 0 0 10px; padding: 8px 12px; background: var(--ori-surface-2); border: 1px solid var(--ori-surface-3);
+    border-radius: var(--ori-radius-sm); font: 12px/1.5 var(--ori-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .footer { display: flex; gap: 12px; align-items: center; padding: 6px 20px; border-top: 1px solid var(--ori-border);
+    background: var(--ori-surface); font-size: 12px; color: var(--ori-muted); }
+  .footer a { color: var(--ori-primary); text-decoration: none; }
+  .footer .end { margin-left: auto; font-family: var(--ori-mono); font-size: 11.5px; }
 </style>
 </head>
 <body>
-<header>
-  <h1>OpenRoIS Timeline</h1>
-  <span id="scenario"></span>
-  <span class="spacer"></span>
-  <span class="legend">
-    <span><b style="background:var(--green)"></b>completed OK</span>
-    <span><b style="background:var(--blue)"></b>running</span>
-    <span><b style="background:var(--orange)"></b>waiting for an event</span>
-    <span><b style="background:var(--red)"></b>failed</span>
-  </span>
-  <label class="opt"><input type="checkbox" id="all"> Show set_parameter</label>
-  <label class="opt">Theme
-    <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
-  </label>
-  <span class="pill" id="conn"><i></i><span>connecting</span></span>
+<header class="header">
+  <a class="brand" href="https://openrois.org" target="_blank" rel="noreferrer" title="openrois.org">
+    <img src="static/logo.svg" alt="OpenRoIS" width="28" height="28">
+    <span class="wordmark">OpenRoIS<span class="rule"></span><span class="product">Timeline</span></span>
+  </a>
+  <span class="eyebrow">alpha · OMG RoIS 2.0</span>
+  <span id="scenario" class="hint"></span>
+  <span class="pill warn" id="conn">Connecting</span>
+  <div class="header-end">
+    <span class="legend">
+      <span class="pill ok">OK</span><span class="pill run">Running</span><span class="pill warn">Waiting</span><span class="pill bad">Failed</span>
+    </span>
+    <label class="check hint"><input type="checkbox" id="all"> Parameter Steps</label>
+    <div class="segmented" role="radiogroup" aria-label="Theme" id="theme">
+      <button type="button" role="radio" data-theme-pick="system">Auto</button>
+      <button type="button" role="radio" data-theme-pick="light">Light</button>
+      <button type="button" role="radio" data-theme-pick="dark">Dark</button>
+    </div>
+    <a class="btn btn-ghost" href="https://openrois.org/docs/intro" target="_blank" rel="noreferrer">Docs</a>
+  </div>
 </header>
 <div id="body">
-<main id="main">
+<main id="main" class="card">
   <div id="empty">Waiting for the agent. The commands, waits and events of its session appear here.</div>
 </main>
-<aside id="detail" hidden></aside>
+<aside id="detail" class="card" hidden></aside>
 </div>
+<footer class="footer">
+  <span>OpenRoIS · Apache-2.0 · <a href="https://openrois.org" target="_blank" rel="noreferrer">openrois.org →</a></span>
+  <span class="end">openrois-mcp · the commands, waits and events of one RoIS session</span>
+</footer>
 <script>
 "use strict";
 const records = [];
@@ -261,17 +315,17 @@ function build() {
 }
 
 function stateOf(row) {
-  if (row.type === "event") return ["event", "wait"];
+  if (row.type === "event") return ["Event", "idle"];
   if (row.type === "wait") {
-    if (row.status === null) return ["waiting", "wait"];
-    if (row.status === "event") return ["event", "wait"];
-    if (row.status === "timed out") return ["timed out", "idle"];
+    if (row.status === null) return ["Waiting", "warn"];
+    if (row.status === "event") return ["Event", "ok"];
+    if (row.status === "timed out") return ["Timed Out", "idle"];
     return [row.status, "bad"];
   }
   if (row.status === "OK") return ["OK", "ok"];
   if (row.status !== null) return [row.status, "bad"];
-  if (row.start === null) return ["queued", "idle"];
-  return ["running", "run"];
+  if (row.start === null) return ["Queued", "idle"];
+  return ["Running", "run"];
 }
 
 function render() {
@@ -301,18 +355,18 @@ function render() {
     grid += '<i class="grid" style="left:' + (s / span) * 100 + '%"></i>';
   }
   const nowLine = '<i class="now" style="left:' + pct(now) + '%"></i>';
-  let html = '<div class="row cols"><div>ENGINE · COMPONENT</div><div>COMMAND / EVENT</div><div>STATUS</div>'
-    + '<div>TIME</div><div class="axis">' + marks + "</div></div>";
+  let html = '<div class="row cols"><div>Engine · Component</div><div>Command or Event</div><div>Status</div>'
+    + '<div>Time</div><div class="axis">' + marks + "</div></div>";
   let number = 0;
   groups.forEach((group, index) => {
     const rows = group.rows.filter(visible);
     if (group.title !== null) {
       number += 1;
       const running = group.rows.some((row) => row.end === null);
-      const state = running ? ["running", "run"] : rows.length || index < groups.length - 1 ? ["done", "ok"] : ["starting", "idle"];
-      html += '<div class="step"><span class="name">Step ' + number + " · " + esc(group.title) + "</span>"
-        + '<span class="when">' + (group.when ? "<em>starts when</em> " + esc(group.when) : "") + "</span>"
-        + '<span class="state c-' + state[1] + '">' + state[0] + "</span></div>";
+      const state = running ? ["Running", "run"] : rows.length || index < groups.length - 1 ? ["Done", "ok"] : ["Starting", "idle"];
+      html += '<div class="step"><span class="kicker">Step ' + number + '</span><span class="name">' + esc(group.title) + "</span>"
+        + '<span class="when">' + (group.when ? "Starts when: " + esc(group.when) : "") + "</span>"
+        + '<span class="pill ' + state[1] + '">' + state[0] + "</span></div>";
     }
     for (const row of rows) {
       const [text, tone] = stateOf(row);
@@ -328,19 +382,19 @@ function render() {
           const left = pct(from);
           const until = to === null ? now : to;
           total += Math.max(0, until - from);
-          lane += '<i class="bar wait" style="left:' + left + "%;width:" + Math.max(0, pct(until) - left) + '%"></i>';
+          lane += '<i class="bar warn" style="left:' + left + "%;width:" + Math.max(0, pct(until) - left) + '%"></i>';
         }
         time = total.toFixed(1) + " s";
       } else if (row.start !== null) {
         const left = pct(row.start);
-        lane += '<i class="bar ' + tone.replace("idle", "wait") + '" style="left:' + left + "%;width:" + Math.max(0, pct(end) - left) + '%"></i>';
+        lane += '<i class="bar ' + tone + '" style="left:' + left + "%;width:" + Math.max(0, pct(end) - left) + '%"></i>';
         time = Math.max(0, end - row.start).toFixed(1) + " s";
       }
       for (const tick of row.ticks) lane += '<i class="tick" style="left:' + pct(tick) + '%"></i>';
       html += '<div class="row pick' + (row.key === selected ? " sel" : "") + '" data-key="' + esc(row.key)
-        + '"><div class="comp">' + comp + '</div><div class="cmd" title="' + esc(name + " " + row.detail) + '"><b>'
-        + esc(name) + "</b> " + esc(row.detail) + '</div><div class="status c-' + tone + '">' + esc(text)
-        + '</div><div class="time">' + time + '</div><div class="lane">' + lane + nowLine + "</div></div>";
+        + '"><div class="comp">' + comp + '</div><div class="cmd" title="' + esc(name + " " + row.detail) + '"><span class="tag">'
+        + esc(name) + "</span> " + esc(row.detail) + '</div><div><span class="pill ' + tone + '">' + esc(text)
+        + '</span></div><div class="time">' + time + '</div><div class="lane">' + lane + nowLine + "</div></div>";
     }
   });
   const atEnd = main.scrollHeight - main.scrollTop - main.clientHeight < 60;
@@ -370,14 +424,16 @@ function inspect(groups, t0, now) {
     facts.push(["Duration", (end - row.start).toFixed(2) + " s" + (row.end === null ? ", so far" : "")]);
   }
   if (row.after && row.after.length) facts.push(["Runs after", row.after.join(", ")]);
-  let html = '<button id="close" aria-label="Close details">\u2715</button><h2>' + esc(name) + '</h2><div class="sub">'
-    + esc(row.ref || "any component") + ' · <span class="c-' + tone + '">' + esc(text) + "</span></div><dl>"
+  let html = '<div class="card-head"><h3>' + esc(row.ref || "Any component") + '</h3><span class="end">'
+    + '<button id="close" type="button" class="btn">Close</button></span></div><div class="card-body"><div class="sub">'
+    + '<span class="tag">' + esc(name) + '</span><span class="pill ' + tone + '">' + esc(text) + '</span></div><dl class="kv">'
     + facts.map(([k, v]) => "<dt>" + k + "</dt><dd>" + esc(v) + "</dd>").join("") + "</dl>";
-  html += "<h3>RECORDS OF THE SESSION</h3>";
+  html += '<h4 class="kicker">Records of the Session</h4>';
   for (const r of row.records) {
     const { seq, t, kind, ...rest } = r;
-    html += '<div class="at">' + clock(t) + " · " + esc(kind) + "</div><pre>" + esc(JSON.stringify(rest, null, 2)) + "</pre>";
+    html += '<div class="at">' + clock(t) + " · " + esc(kind) + '</div><pre class="log-raw">' + esc(JSON.stringify(rest, null, 2)) + "</pre>";
   }
+  html += "</div>";
   // The panel is rewritten only when it changes, so a selection or a scroll in it survives.
   if (html !== shown) { const top = panel.scrollTop; panel.innerHTML = html; panel.scrollTop = top; shown = html; }
   panel.hidden = false;
@@ -385,8 +441,8 @@ function inspect(groups, t0, now) {
 
 function connect() {
   const source = new EventSource("events");
-  source.onopen = () => { $("conn").className = "pill live"; $("conn").lastElementChild.textContent = "live"; };
-  source.onerror = () => { $("conn").className = "pill"; $("conn").lastElementChild.textContent = "reconnecting"; };
+  source.onopen = () => { $("conn").className = "pill ok"; $("conn").textContent = "Live"; };
+  source.onerror = () => { $("conn").className = "pill bad"; $("conn").textContent = "Reconnecting"; };
   source.onmessage = (message) => {
     const record = JSON.parse(message.data);
     // A server that restarted numbers its records from 1 again.
@@ -408,15 +464,22 @@ $("main").addEventListener("click", (event) => {
 $("detail").addEventListener("click", (event) => {
   if (event.target.id === "close") { selected = null; render(); }
 });
-// The theme follows the system until the viewer picks one, and the pick is remembered.
-const media = window.matchMedia("(prefers-color-scheme: light)");
+// The theme follows the system until the viewer picks one, as in the Inspector.
+const media = window.matchMedia("(prefers-color-scheme: dark)");
 function applyTheme() {
-  const pick = localStorage.getItem("openrois-timeline-theme") || "system";
-  $("theme").value = pick;
-  document.documentElement.dataset.theme = pick === "system" ? (media.matches ? "light" : "dark") : pick;
+  let pick = "system";
+  try { pick = localStorage.getItem("openrois-timeline-theme") || "system"; } catch { /* Storage is off. */ }
+  document.documentElement.dataset.theme = pick === "system" ? (media.matches ? "dark" : "light") : pick;
+  for (const button of $("theme").children) {
+    const on = button.dataset.themePick === pick;
+    button.setAttribute("aria-pressed", on);
+    button.setAttribute("aria-checked", on);
+  }
 }
-$("theme").addEventListener("change", (event) => {
-  localStorage.setItem("openrois-timeline-theme", event.target.value);
+$("theme").addEventListener("click", (event) => {
+  const pick = event.target.dataset.themePick;
+  if (!pick) return;
+  try { localStorage.setItem("openrois-timeline-theme", pick); } catch { /* Storage is off. */ }
   applyTheme();
 });
 media.addEventListener("change", applyTheme);

@@ -55,6 +55,7 @@ def test_the_page_and_the_records_are_served() -> None:
     with TestClient(build_app(timeline)) as client:
         assert "OpenRoIS Timeline" in client.get("/").text
         assert client.get("/records").json()[0]["title"] == "one"
+        assert client.get("/static/logo.svg").status_code == 200
 
 
 async def test_no_timeline_tool_without_a_port() -> None:

@@ -24,7 +24,8 @@ import uvicorn
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
-from starlette.routing import Route
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
 logger = logging.getLogger("openrois.mcp")
 
@@ -149,8 +150,15 @@ def build_app(timeline: Timeline) -> Starlette:
             body(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
         )
 
+    static = resources.files("openrois.mcp").joinpath("static")
     return Starlette(
-        routes=[Route("/", page), Route("/records", records), Route("/events", events)]
+        routes=[
+            Route("/", page),
+            Route("/records", records),
+            Route("/events", events),
+            # The logo and the fonts of the page, so it looks the same offline.
+            Mount("/static", StaticFiles(directory=str(static))),
+        ]
     )
 
 
