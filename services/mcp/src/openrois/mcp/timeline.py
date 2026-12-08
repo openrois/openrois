@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import socket
@@ -34,6 +35,9 @@ HOST = "127.0.0.1"
 
 #: How many records the timeline keeps. The oldest go first.
 CAPACITY = 5000
+
+#: The mark in the page that the server replaces with the version of the page.
+PAGE_VERSION = "__PAGE_VERSION__"
 
 #: How often an idle stream sends a comment, in seconds, so a proxy keeps it open.
 KEEPALIVE = 15.0
@@ -124,9 +128,15 @@ def command_records(steps: Sequence[Mapping[str, Any]], ids: Sequence[str]) -> l
 def build_app(timeline: Timeline) -> Starlette:
     """The page, the records as JSON, and the records as a server-sent event stream."""
 
-    async def page(_request: Request) -> Response:
+    def read_page() -> tuple[str, str]:
         html = resources.files("openrois.mcp").joinpath("timeline.html").read_text("utf-8")
-        return HTMLResponse(html)
+        version = hashlib.sha256(html.encode()).hexdigest()[:12]
+        return html.replace(PAGE_VERSION, version), version
+
+    async def page(_request: Request) -> Response:
+        # A tab stays open across restarts of the server, so the page is never cached and
+        # carries its version, which the stream repeats: a page that differs reloads.
+        return HTMLResponse(read_page()[0], headers={"Cache-Control": "no-store"})
 
     async def records(_request: Request) -> Response:
         return JSONResponse(timeline.records())
@@ -136,6 +146,7 @@ def build_app(timeline: Timeline) -> Starlette:
             # The stream opens before the replay, so no record falls between the two. A
             # record in both is dropped by its number on the page.
             with timeline.stream() as queue:
+                yield f"event: version\ndata: {read_page()[1]}\n\n"
                 for entry in timeline.records():
                     yield f"data: {json.dumps(entry)}\n\n"
                 while not await request.is_disconnected():

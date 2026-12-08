@@ -480,6 +480,10 @@ function connect() {
   const source = new EventSource("events");
   source.onopen = () => { $("conn").className = "pill ok"; $("conn").textContent = "Live"; };
   source.onerror = () => { $("conn").className = "pill bad"; $("conn").textContent = "Reconnecting"; };
+  // A server with a newer page than this one means the tab is stale: load the new page.
+  source.addEventListener("version", (message) => {
+    if (message.data !== "__PAGE_VERSION__") location.reload();
+  });
   source.onmessage = (message) => {
     const record = JSON.parse(message.data);
     // A server that restarted numbers its records from 1 again.
