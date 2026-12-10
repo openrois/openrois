@@ -71,14 +71,6 @@ async def _listening_port(stderr: asyncio.StreamReader) -> int:
             return int(match.group(1))
 
 
-def test_a_host_beyond_loopback_without_auth_exits_with_2(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    assert main(["--host", "0.0.0.0", "--port", "0"]) == 2
-    err = capsys.readouterr().err
-    assert "needs an auth file" in err and "--insecure" in err
-
-
 def test_the_help_names_the_auth_command(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["--help"])
@@ -106,3 +98,29 @@ def test_auth_add_binds_an_adapter_to_its_engine_ids(
 def test_auth_add_refuses_options_of_the_other_kind(tmp_path: Path, argv: list[str]) -> None:
     assert main(["auth", "add", *argv, "--file", str(tmp_path / "auth.yaml")]) == 2
     assert not (tmp_path / "auth.yaml").exists()
+
+
+def test_auth_add_writes_a_file_only_its_owner_reads(tmp_path: Path) -> None:
+    auth = tmp_path / "auth.yaml"
+    target = tmp_path / "elsewhere.yaml"
+    target.write_text("clients: []\n")
+    auth.symlink_to(target)
+    assert main(["auth", "add", "app", "--file", str(auth)]) == 0
+    assert not auth.is_symlink()
+    assert auth.stat().st_mode & 0o777 == 0o600
+    assert target.read_text() == "clients: []\n"
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".")] == []
+
+
+@pytest.mark.parametrize("content", ["clients: [{name: app}]\n", "clients: [\n"])
+def test_an_invalid_auth_file_exits_with_2(
+    tmp_path: Path, content: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    auth = tmp_path / "auth.yaml"
+    auth.write_text(content)
+    assert main(["--port", "0", "--auth-file", str(auth)]) == 2
+    assert "cannot read the auth file" in capsys.readouterr().err
+
+
+def test_a_missing_auth_file_exits_with_2(tmp_path: Path) -> None:
+    assert main(["--port", "0", "--auth-file", str(tmp_path / "nope.yaml")]) == 2

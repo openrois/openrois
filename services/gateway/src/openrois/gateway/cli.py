@@ -9,6 +9,8 @@ import sys
 from collections.abc import Sequence
 from importlib.metadata import PackageNotFoundError, version
 
+import yaml
+
 from openrois.gateway.app import Gateway
 from openrois.gateway.config import ConfigError, LogLevel, build_parser, load_config
 
@@ -47,7 +49,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         "Starting OpenRoIS gateway %s, engine id %s", package_version(), config.engine_id
     )
     try:
-        asyncio.run(Gateway(config).run())
+        gateway = Gateway(config)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        # A missing or unreadable auth file, or one that does not validate.
+        print(f"openrois-gateway: cannot read the auth file {config.auth_file}: {exc}",
+              file=sys.stderr)
+        return EXIT_CONFIG
+    try:
+        asyncio.run(gateway.run())
     except OSError as exc:
         logger.error("Cannot start the gateway: %s", exc)
         return EXIT_FAILURE

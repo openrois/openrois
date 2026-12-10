@@ -8,7 +8,9 @@ not stored anywhere: give it to the application, for example as ``OPENROIS_TOKEN
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -34,6 +36,25 @@ def build_parser() -> argparse.ArgumentParser:
     listing = commands.add_parser("list", help="list the identities of an auth file")
     listing.add_argument("--file", type=Path, default=Path("auth.yaml"))
     return parser
+
+
+def write_private(path: Path, text: str) -> None:
+    """Replace a file with text, readable by its owner only from the first byte.
+
+    The text goes to a new file next to it, which then takes its place, so a crash
+    leaves the old file whole, and a symbolic link at the path is replaced, not followed.
+    """
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
 
 
 def main(argv: Sequence[str]) -> int:
@@ -68,8 +89,7 @@ def main(argv: Sequence[str]) -> int:
         entry["allow"] = {"see": args.see or ["*"], "bind": args.bind or []}
     data.setdefault(section, []).append(entry)
     AuthFile.model_validate(data)
-    args.file.write_text(yaml.safe_dump(data, sort_keys=False))
-    args.file.chmod(0o600)
+    write_private(args.file, yaml.safe_dump(data, sort_keys=False))
     print(token)
     print(f"Added {args.name} to {args.file}. The token is shown only once.", file=sys.stderr)
     return 0

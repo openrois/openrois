@@ -6,31 +6,44 @@ production.
 
 | Setup | Who can connect | For |
 |-------|-----------------|-----|
-| [No auth file, loopback](#1-the-default-loopback-without-authentication) | Every process on this machine, with every permission | Development, demos, tests |
+| [No auth file](#1-the-default-no-authentication) | Every process on this machine, or on the network when the gateway listens beyond loopback, with every permission | Development, demos, tests, a lab network you trust |
 | [An auth file](#2-the-auth-file) | The clients and adapters it lists, each with its own token and allow list | Labs and small deployments on a network you control |
 | [A reverse proxy with TLS and single sign-on](#3-a-reverse-proxy-with-tls) | Users your identity provider signs in, and adapters with tokens | Anything people reach from outside |
 
-The rule that ties them together:
+**Authentication is optional, and off by default**, so a first run needs no token. A
+gateway that listens beyond loopback without an auth file says so in a warning at
+startup.
 
-> **A gateway bound beyond loopback refuses to start without an auth file**, and exits
-> with code 2, unless it is given `--insecure` (`OPENROIS_GATEWAY_INSECURE=true`,
-> `insecure: true`). Use `--insecure` only on a network you trust, such as a lab or a
-> container network.
+> **Without an auth file, anyone who reaches the gateway can see and command every robot
+> behind it.** On a shared network, such as conference or campus Wi-Fi, that is a safety
+> matter for a physical robot, not only a data one. Turn authentication on before a
+> gateway listens on a network you do not control. This default favors a first run, and
+> will be revisited before 1.0.
 
 Authentication and allow lists are an OpenRoIS extension that sits outside the RoIS
 messages. [Section 17.12 of the RoIS reference](rois-reference.md#1712-authentication-and-allow-lists)
 defines them, and [SECURITY.md](../SECURITY.md) lists what they do not cover yet.
 
-## 1. The Default: Loopback Without Authentication
+## 1. The Default: No Authentication
 
 ```bash
 openrois-gateway
 ```
 
 The gateway listens on `ws://127.0.0.1:8765` and accepts every peer with every
-permission, as RoIS 2.0 does. It logs a warning that authentication is off. Only
-processes on the same machine can reach it, which is what a developer, a demo or a test
-suite needs.
+permission, as RoIS 2.0 does. Only processes on the same machine can reach it, which is
+what a developer, a demo or a test suite needs.
+
+Headsets, phones and robots on other machines need the gateway to listen beyond
+loopback:
+
+```bash
+openrois-gateway --host 0.0.0.0
+```
+
+It starts, and logs one warning: anyone on the network can see and command every robot,
+and here is the command that turns authentication on. On a lab network you trust, that
+can be fine. Anywhere else, go on to [section 2](#2-the-auth-file).
 
 ## 2. The Auth File
 

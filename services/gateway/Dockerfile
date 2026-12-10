@@ -36,8 +36,9 @@ RUN useradd --system --uid 10001 --no-create-home openrois
 USER openrois
 
 # Inside the container the gateway listens on every interface, so Docker can publish
-# the port. It then needs an auth file (OPENROIS_GATEWAY_AUTH_FILE, mounted into the
-# container) or OPENROIS_GATEWAY_INSECURE=true, and refuses to start without one of them.
+# the port. Publish it on 127.0.0.1, or mount an auth file and set
+# OPENROIS_GATEWAY_AUTH_FILE: without one, anyone who reaches the port can command the
+# robots, and the gateway logs a warning saying so.
 ENV OPENROIS_GATEWAY_HOST=0.0.0.0
 EXPOSE 8765
 

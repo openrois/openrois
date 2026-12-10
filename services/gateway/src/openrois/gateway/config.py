@@ -15,11 +15,10 @@ The YAML file is a flat mapping with the field names of :class:`GatewayConfig`::
     engine_id: gateway
     log_level: info
     child_timeout: 10
-    auth_file: auth.yaml   # see openrois.engine.auth.AuthFile
-    insecure: false        # true lets a host beyond loopback run without auth_file
+    auth_file: auth.yaml   # optional, see openrois.engine.auth.AuthFile
 
-A host beyond loopback needs ``auth_file``, or ``insecure`` to accept every peer
-unauthenticated, so a gateway never reaches the network open by accident.
+Authentication is optional and off by default: without ``auth_file`` the gateway accepts
+every peer, as RoIS 2.0 does, and logs a warning when it listens beyond loopback.
 """
 
 from __future__ import annotations
@@ -31,7 +30,7 @@ from pathlib import Path
 
 from openrois.engine.config import LOG_LEVELS, ConfigError, LogLevel, check_engine_id
 from openrois.engine.config import load_config as _load_config
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 __all__ = [
     "ENV_CONFIG",
@@ -72,7 +71,7 @@ class GatewayConfig(BaseModel):
         min_length=1,
         description=(
             "Interface to bind. Loopback by default. Use 0.0.0.0 to accept connections "
-            "from other hosts, which needs auth_file, or insecure."
+            "from other hosts."
         ),
     )
     port: int = Field(default=8765, ge=0, le=65535, description="TCP port. 0 picks a free port.")
@@ -92,16 +91,7 @@ class GatewayConfig(BaseModel):
         default=None,
         description=(
             "YAML file of the identities that may connect, and what each may see and "
-            "bind (OpenRoIS extension). Without it, the gateway accepts every peer, "
-            "which a host beyond loopback allows only with insecure."
-        ),
-    )
-    insecure: bool = Field(
-        default=False,
-        description=(
-            "Let a host beyond loopback run without auth_file, accepting every peer "
-            "with every permission. For a network you trust, such as a lab or a "
-            "container network."
+            "bind (OpenRoIS extension). Without it, the gateway accepts every peer."
         ),
     )
 
@@ -109,17 +99,6 @@ class GatewayConfig(BaseModel):
     @classmethod
     def _engine_id_is_a_ref_part(cls, value: str) -> str:
         return check_engine_id(value)
-
-    @model_validator(mode="after")
-    def _beyond_loopback_needs_auth(self) -> GatewayConfig:
-        if self.auth_file is None and not self.insecure and not is_loopback(self.host):
-            raise ValueError(
-                f"host {self.host} reaches beyond this machine, so the gateway needs an "
-                "auth file (auth_file, --auth-file; create one with "
-                "'openrois-gateway auth add'), or insecure (insecure, --insecure) to "
-                "accept every peer without authentication"
-            )
-        return self
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -162,16 +141,9 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"seconds to wait for a child engine ({ENV_PREFIX}CHILD_TIMEOUT, default 10)",
     )
     parser.add_argument(
-        "--auth-file", type=Path, help=f"identities and allow lists ({ENV_PREFIX}AUTH_FILE)"
-    )
-    parser.add_argument(
-        "--insecure",
-        action="store_const",
-        const=True,
-        help=(
-            "let a host beyond loopback run without an auth file, accepting every peer "
-            f"({ENV_PREFIX}INSECURE)"
-        ),
+        "--auth-file",
+        type=Path,
+        help=f"identities and allow lists; without it, no authentication ({ENV_PREFIX}AUTH_FILE)",
     )
     parser.add_argument("--version", action="store_true", help="print the version and exit")
     return parser

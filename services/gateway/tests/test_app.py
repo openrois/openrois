@@ -14,19 +14,28 @@ from openrois.engine import Engine, WsClient
 from websockets.asyncio.client import ClientConnection, connect
 
 from openrois.gateway import Gateway, GatewayConfig, auth_cli
+from openrois.gateway.app import SECURING_GUIDE
 
 
 @pytest.mark.parametrize(
     ("host", "warned"),
     [("127.0.0.1", False), ("localhost", False), ("::1", False), ("0.0.0.0", True)],
 )
-async def test_a_bind_beyond_loopback_logs_a_warning(
+async def test_a_bind_beyond_loopback_without_auth_logs_one_warning(
     host: str, warned: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
-    gateway = Gateway(GatewayConfig(host=host, port=0, insecure=warned))
-    await gateway.start()
-    await gateway.stop()
-    assert ("no authentication" in caplog.text) is warned
+    with caplog.at_level(logging.INFO, logger="openrois.gateway"):
+        gateway = Gateway(GatewayConfig(host=host, port=0))
+        await gateway.start()
+        await gateway.stop()
+    warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    if warned:
+        [warning] = warnings
+        assert "no authentication" in warning and "anyone on the network" in warning
+        assert "openrois-gateway auth add" in warning and SECURING_GUIDE in warning
+    else:
+        assert warnings == []
+        assert "Authentication is off" in caplog.text
 
 
 async def test_an_auth_file_is_logged_by_its_counts_without_tokens(

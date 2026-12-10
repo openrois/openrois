@@ -13,6 +13,9 @@ from openrois.gateway.config import GatewayConfig, is_loopback
 
 logger = logging.getLogger(__name__)
 
+#: How to turn authentication on and put TLS in front of the gateway.
+SECURING_GUIDE = "https://github.com/openrois/openrois/blob/dev/docs/securing-a-gateway.md"
+
 #: The signals that stop the gateway gracefully.
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 
@@ -55,16 +58,30 @@ class Gateway:
         """Start listening. Returns once the gateway accepts connections."""
         await self.engine.start()
         await self.server.start(self.config.host, self.config.port)
+        beyond = not is_loopback(self.config.host)
         if self.auth is not None:
             logger.info("Authentication on: %s", describe(self.auth))
-        else:
-            logger.warning("Authentication is off: every peer may see and command everything.")
-        if not is_loopback(self.config.host):
+            if beyond:
+                logger.warning(
+                    "Listening on %s, beyond this machine, with no TLS. Put a reverse proxy "
+                    "that terminates TLS in front of it. See %s",
+                    self.config.host,
+                    SECURING_GUIDE,
+                )
+        elif beyond:
             logger.warning(
-                "Listening on %s, beyond this machine, with no TLS%s. Put a reverse proxy "
-                "that terminates TLS in front of it, or use a network you trust.",
+                "Listening on %s with no authentication and no TLS: anyone on the network "
+                "can see and command every robot behind this gateway. To turn "
+                "authentication on, run 'openrois-gateway auth add NAME' for each client "
+                "and adapter, and start with --auth-file auth.yaml. See %s",
                 self.config.host,
-                "" if self.server.authenticates else " and no authentication",
+                SECURING_GUIDE,
+            )
+        else:
+            logger.info(
+                "Authentication is off: every process on this machine may see and command "
+                "every component. See %s",
+                SECURING_GUIDE,
             )
 
     async def stop(self) -> None:

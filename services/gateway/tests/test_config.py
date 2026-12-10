@@ -33,7 +33,7 @@ def test_the_environment_names_the_file(tmp_path: Path) -> None:
 
 
 def test_the_environment_overrides_the_file(tmp_path: Path) -> None:
-    config_file = write(tmp_path / "gateway.yaml", "port: 9000\nhost: 0.0.0.0\ninsecure: true\n")
+    config_file = write(tmp_path / "gateway.yaml", "port: 9000\nhost: 0.0.0.0\n")
     environ = {
         "OPENROIS_GATEWAY_CONFIG": str(config_file),
         "OPENROIS_GATEWAY_PORT": "9100",
@@ -95,29 +95,6 @@ def test_a_file_that_is_not_yaml_is_an_error(tmp_path: Path) -> None:
         parse_config(["--config", str(config_file)], {})
 
 
-@pytest.mark.parametrize("host", ["0.0.0.0", "192.168.1.10", "::", "robot.local"])
-def test_a_host_beyond_loopback_needs_an_auth_file_or_insecure(host: str) -> None:
-    with pytest.raises(ConfigError, match="needs an auth file") as info:
-        parse_config(["--host", host], {})
-    assert "--insecure" in str(info.value)
-
-
-@pytest.mark.parametrize(
-    ("argv", "environ"),
-    [
-        (["--host", "0.0.0.0", "--insecure"], {}),
-        (["--host", "0.0.0.0"], {"OPENROIS_GATEWAY_INSECURE": "true"}),
-        (["--host", "0.0.0.0", "--auth-file", "auth.yaml"], {}),
-        ([], {"OPENROIS_GATEWAY_HOST": "0.0.0.0", "OPENROIS_GATEWAY_AUTH_FILE": "a.yaml"}),
-    ],
-)
-def test_insecure_or_an_auth_file_lets_it_bind_beyond_loopback(
-    argv: list[str], environ: dict[str, str]
-) -> None:
-    assert parse_config(argv, environ).host in {"0.0.0.0"}
-
-
-def test_insecure_in_the_file(tmp_path: Path) -> None:
-    config = tmp_path / "gateway.yaml"
-    config.write_text("host: 0.0.0.0\ninsecure: true\n")
-    assert parse_config(["--config", str(config)], {}).insecure is True
+def test_a_host_beyond_loopback_needs_no_auth_file() -> None:
+    config = parse_config(["--host", "0.0.0.0"], {})
+    assert (config.host, config.auth_file) == ("0.0.0.0", None)

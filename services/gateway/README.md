@@ -35,11 +35,13 @@ python -m openrois.gateway --config gateway.yaml
 Ctrl+C or SIGTERM stops the gateway: it closes every connection with code 1001 and exits
 with code 0.
 
-The gateway binds loopback by default. Phones and headsets need another interface, since
-they cannot reach a gateway on loopback. Bound beyond loopback, the gateway refuses to start
-without an auth file, unless it is given `--insecure` to accept every peer without
-authentication, on a network you trust. It has no TLS of its own: put a reverse proxy that
-terminates TLS in front of it whenever traffic leaves the machine.
+The gateway binds loopback by default. Phones, headsets and robots on other machines need
+another interface, since they cannot reach a gateway on loopback. Authentication is
+optional and off by default: without an auth file, anyone who reaches the gateway can see
+and command every robot behind it, and the gateway logs a warning when it listens beyond
+loopback. Turn authentication on before it listens on a network you do not control. It has
+no TLS of its own: put a reverse proxy that terminates TLS in front of it whenever traffic
+leaves the machine.
 
 ## Authentication
 
@@ -101,18 +103,19 @@ trusted_header:              # optional
 ```bash
 # From the repository root.
 docker build -f services/gateway/Dockerfile -t openrois-gateway .
-docker run --rm -p 127.0.0.1:8765:8765 -e OPENROIS_GATEWAY_INSECURE=true openrois-gateway
+docker run --rm -p 127.0.0.1:8765:8765 openrois-gateway
 ```
 
 Inside the container the gateway listens on every interface, so Docker can publish the port.
-It then needs an auth file, mounted into the container and named by
-`OPENROIS_GATEWAY_AUTH_FILE`, or `OPENROIS_GATEWAY_INSECURE=true`, and exits with code 2
-without either. Settings come from `OPENROIS_GATEWAY_*` variables (`-e`) or flags after the
+Publish it on `127.0.0.1`, or mount an auth file into the container and name it with
+`OPENROIS_GATEWAY_AUTH_FILE`. The gateway runs as uid 10001 there, and `auth add` makes the
+file readable by its owner only, so give it to that uid (`sudo chown 10001 auth.yaml`) or
+run the container as yourself (`--user "$(id -u)"`). Settings come from `OPENROIS_GATEWAY_*` variables (`-e`) or flags after the
 image name.
 
 [`compose.yaml`](https://github.com/openrois/openrois/blob/dev/compose.yaml) at the repository root runs the gateway with the
 [mock adapter](https://github.com/openrois/openrois/blob/dev/testing/mock-adapter/README.md) behind it, as a local demo
-without authentication (`OPENROIS_GATEWAY_INSECURE=true`, published on `127.0.0.1` only):
+without authentication, published on `127.0.0.1` only:
 
 ```bash
 docker compose up --build
@@ -136,7 +139,6 @@ command-line flags.
 | Log level: `debug`, `info`, `warning`, `error` | `--log-level` | `OPENROIS_GATEWAY_LOG_LEVEL` | `info` |
 | Seconds to wait for a child engine's reply | `--child-timeout` | `OPENROIS_GATEWAY_CHILD_TIMEOUT` | `10` |
 | Auth file of identities and allow lists | `--auth-file` | `OPENROIS_GATEWAY_AUTH_FILE` | None |
-| Run beyond loopback without an auth file | `--insecure` | `OPENROIS_GATEWAY_INSECURE` | `false` |
 | YAML file with settings | `--config` | `OPENROIS_GATEWAY_CONFIG` | None |
 
 The YAML file is a flat mapping with the setting names below. A key it does not know is an
@@ -148,15 +150,14 @@ port: 8765
 engine_id: gateway
 log_level: info
 child_timeout: 10
-auth_file: auth.yaml
-insecure: false
+auth_file: auth.yaml   # optional
 ```
 
 | Exit code | Meaning |
 |-----------|---------|
 | `0` | Stopped by a signal |
 | `1` | The gateway could not start, for example because the port is taken |
-| `2` | The configuration is invalid, including a host beyond loopback with neither an auth file nor `insecure` |
+| `2` | The configuration is invalid |
 
 ## Embed
 
@@ -190,8 +191,7 @@ cd services/gateway && pytest && mypy && ruff check src/ tests/
 Alpha, pre-1.0, unstable API. The gateway answers the RoIS method catalog that the
 JavaScript SDK and the OpenRoIS Inspector speak, with the RoIS behavior of CP1 to CP3 that
 [`openrois-engine`](https://github.com/openrois/openrois/blob/dev/engine/README.md) implements, and makes no conformance claim.
-It authenticates its peers with an auth file, and refuses to run beyond loopback without one
-unless told it is insecure. Health endpoints and a compose healthcheck are
+It authenticates its peers when given an auth file. Health endpoints and a compose healthcheck are
 next on the [roadmap](https://github.com/openrois/openrois/blob/dev/docs/roadmap.md).
 
 ## License

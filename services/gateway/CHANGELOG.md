@@ -12,11 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--auth-file` (`OPENROIS_GATEWAY_AUTH_FILE`, `auth_file`): a YAML file of the identities that may connect and what each may see and bind (OpenRoIS extension). Without it the gateway accepts every peer with every permission, as RoIS 2.0 does.
 - `openrois-gateway auth add NAME [--see PATTERN] [--bind PATTERN] [--adapter]` creates a token, prints it once, and adds its SHA-256 to the auth file, which it keeps readable by its owner only. `openrois-gateway auth list` lists the identities. `openrois-gateway --help` names both.
 - `openrois-gateway auth add NAME --adapter [--engine-id PATTERN]` binds an adapter's token to the engine ids it may serve, by default its name. A lower gateway lists the engine ids of every engine below it. `--see` and `--bind` are refused for an adapter, and `--engine-id` for a client.
+- `auth add` writes the auth file through a new file that only its owner can read and that then replaces it, so a crash leaves the old file whole. A missing or invalid auth file ends the gateway with exit code 2 and a message, not a traceback.
 - The gateway logs `Authentication on: N clients, M adapters` at startup, with `trusted header` when the file has one, and each client and adapter that signs in by name.
 
 ### Changed
 
-- **Breaking:** a gateway bound beyond loopback, such as `--host 0.0.0.0`, refuses to start without an auth file and exits with code 2, unless it is given `--insecure` (`OPENROIS_GATEWAY_INSECURE`, `insecure`) to accept every peer without authentication. The container image sets the host to `0.0.0.0`, so it needs one of the two. `compose.yaml` runs its demo stack with `OPENROIS_GATEWAY_INSECURE=true` on a port published on 127.0.0.1 only.
+- Authentication is optional and off by default. A gateway that listens beyond loopback without an auth file logs one warning that anyone on the network can see and command every robot, with the command that turns authentication on and a link to the guide to securing a gateway. On loopback it notes at `info` that authentication is off.
 - `openrois-gateway` 0.2.0 requires `openrois-engine` 0.2.0 or later, before 0.3.
 
 ## [0.1.0] - 2026-11-10

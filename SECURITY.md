@@ -34,9 +34,15 @@ to a deployment behind a reverse proxy.
   allow lists name by it.
 - **No token in the logs.** The gateway, adapters and the Python SDK show the `token`
   query parameter and the `Authorization` header as `REDACTED`, also at debug level.
-- **Secure by default.** Without an auth file the gateway accepts every peer with every
-  permission, as RoIS 2.0 does, and binds loopback. Bound beyond loopback, it refuses to
-  start without an auth file unless it is given `--insecure`.
+- **Optional, and off by default.** Without an auth file the gateway accepts every peer
+  with every permission, as RoIS 2.0 does, and binds loopback, so a first run needs no
+  token. Bound beyond loopback without an auth file, it logs a warning that anyone on the
+  network can command the robots, with the command that turns authentication on.
+
+Bound beyond loopback without an auth file, anyone on the same network can see and command
+every robot behind the gateway. On a shared network, such as conference or campus Wi-Fi,
+that is a safety matter for a physical robot, not only a data one. The default favors a first run on one machine or a lab network. It will be
+revisited before 1.0.
 
 What it does not do yet:
 
@@ -50,6 +56,8 @@ What it does not do yet:
   auth file and the gateway restarts.
 - **No per-operation roles.** An allow list says what a client may see and bind, not
   which commands it may run on a component it holds.
+- **Profile changes reach every client.** A client learns when the profile changed, also
+  when only components it may not see came or went, though not which ones.
 - **The MCP server's HTTP mode.** `openrois-mcp` over streamable HTTP has no
   authentication of its own: whoever reaches its port acts with the gateway token the
   server holds. It listens on loopback by default. Keep it there, or use stdio.
@@ -60,7 +68,8 @@ What it does not do yet:
 As a result:
 
 - Run a gateway that others can reach **with an auth file and behind TLS**.
-- Run `--insecure` only on a network you trust, such as a lab or a container network.
+- Run a gateway without an auth file beyond loopback only on a network you trust, such as
+  a lab network or a container network, never on a shared one.
 - Keep the auth file and the tokens readable only by the people who run the gateway and
   the applications.
 

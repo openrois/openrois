@@ -964,11 +964,12 @@ gateway without an auth file behaves exactly as before.
   exists. A component it may see but not bind answers `bind` with `ERROR`, and
   `bind_any` answers `ERROR` when it selects only such components.
 - **Adapters.** An adapter authenticates with its own token, which it takes from
-  `OPENROIS_ADAPTER_GATEWAY_TOKEN`. Its session stays trusted (§17.8): the gateway
-  applies the allow lists of its clients itself.
-- **Exposure.** A gateway bound beyond loopback refuses to start without an auth file,
-  unless it is told it is insecure. TLS comes from a reverse proxy in front of the
-  gateway.
+  `OPENROIS_ADAPTER_GATEWAY_TOKEN`, and serves only the engine ids its entry lists. Its
+  session stays trusted (§17.8): the gateway applies the allow lists of its clients
+  itself.
+- **Optional.** Without an auth file a gateway accepts every peer, as RoIS 2.0 does,
+  and warns when it listens beyond loopback. TLS comes from a reverse proxy in front of
+  the gateway.
 
 
 ---

@@ -998,8 +998,9 @@ Operator / Client                        Gateway (--auth-file auth.yaml)
 | **Trusted header** from a reverse proxy that signs users in (oauth2-proxy, an OIDC provider) | Deployments people reach from outside, with single sign-on |
 
 Adapters authenticate with their own tokens, each bound to the engine ids it may serve.
-Without an auth file the gateway accepts every peer, as RoIS 2.0 does, and then refuses
-to bind beyond loopback unless it is given `--insecure`. TLS comes from a reverse proxy.
+Authentication is optional and off by default: without an auth file the gateway accepts
+every peer, as RoIS 2.0 does, and warns when it listens beyond loopback. TLS comes from
+a reverse proxy.
 [securing-a-gateway.md](securing-a-gateway.md) shows the deployment.
 
 Not there yet: token expiry and revocation without a restart, and tokens the gateway
