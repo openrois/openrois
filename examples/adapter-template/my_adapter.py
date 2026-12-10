@@ -281,7 +281,7 @@ def main() -> None:
     engine.add_component("navigation", MyNavigation(robot))
     engine.add_component("system_information", MySystemInformation(robot))
     engine.add_component("battery", Battery(robot, config.battery))
-    WsClient(engine, config.gateway_url).run()
+    WsClient(engine, config.gateway_url, token=config.gateway_token).run()
 
 
 if __name__ == "__main__":

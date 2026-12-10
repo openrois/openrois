@@ -248,8 +248,9 @@ class MockSystemInformation(Component):
 class MockFault(Component):
     """Makes an error, a profile change or a chosen end of a command, on request."""
 
-    def __init__(self, gateway_url: str) -> None:
+    def __init__(self, gateway_url: str, token: str | None = None) -> None:
         self._gateway_url = gateway_url
+        self._token = token
 
     @command("raise_error")
     async def raise_error(self) -> None:
@@ -261,7 +262,9 @@ class MockFault(Component):
     @command("peer_join")
     async def peer_join(self) -> None:
         # A second engine joins the gateway and leaves it, which leaves this one alone.
-        peer = asyncio.create_task(WsClient(Engine("mock_peer"), self._gateway_url).run_async())
+        peer = asyncio.create_task(
+            WsClient(Engine("mock_peer"), self._gateway_url, token=self._token).run_async()
+        )
         await asyncio.sleep(FAULT_HOLD)
         peer.cancel()
         await asyncio.gather(peer, return_exceptions=True)
@@ -288,6 +291,7 @@ def build_engine(
     engine_id: str = "mock",
     timing: Timing | None = None,
     gateway_url: str = "ws://127.0.0.1:8765",
+    token: str | None = None,
 ) -> Engine:
     """The engine of the mock adapter, with its components."""
     timing = timing or Timing()
@@ -295,7 +299,7 @@ def build_engine(
     engine.add_component("person_detection", MockPersonDetection(timing))
     engine.add_component("navigation", MockNavigation(timing))
     engine.add_component("system_information", MockSystemInformation())
-    engine.add_component("fault", MockFault(gateway_url))
+    engine.add_component("fault", MockFault(gateway_url, token))
     return engine
 
 
@@ -311,9 +315,12 @@ def main() -> None:
         level=config.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     engine = build_engine(
-        config.engine_id, Timing().scaled(config.time_scale), config.gateway_url
+        config.engine_id,
+        Timing().scaled(config.time_scale),
+        config.gateway_url,
+        config.gateway_token,
     )
-    WsClient(engine, config.gateway_url).run()
+    WsClient(engine, config.gateway_url, token=config.gateway_token).run()
 
 
 if __name__ == "__main__":
