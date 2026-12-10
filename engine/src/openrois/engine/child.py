@@ -524,6 +524,14 @@ class ChildEngine:
                     running.set_result(completed.status)
             elif method == "rois.event.notify_event":
                 event = NotifyEventParams.model_validate(params)
+                if not self._owns(event.event_id):
+                    # An event id routes get_event_detail to the engine that names it, so
+                    # one outside the child would let it pass another engine's events off.
+                    logger.warning(
+                        "Child engine %s sent an event id outside its engine ids.",
+                        self.engine_id,
+                    )
+                    return
                 deliver = self._deliveries.get(event.subscribe_id)
                 if deliver is not None:
                     deliver(event)

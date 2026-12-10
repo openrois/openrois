@@ -128,7 +128,7 @@ logger = logging.getLogger(__name__)
 _COMMANDS_KEPT = 4096
 #: How many event and error ids the engine remembers the component of, the oldest
 #: forgotten first, for the allow lists of get_event_detail and get_error_detail.
-_ORIGINS_KEPT = 4096
+_ORIGINS_KEPT = 65536
 
 _STATUS_QUERY = "component_status"
 
@@ -405,7 +405,7 @@ class Engine:
                 trimmed = _trim(profile, chosen)
                 if trimmed is not None:
                     sub_profiles.append(trimmed)
-            elif session.allow is not ALLOW_ALL:
+            elif not session.allow.sees_everything:
                 hidden = _hide(profile, session.allow)
                 if hidden is not None:
                     sub_profiles.append(hidden)
@@ -844,12 +844,16 @@ class Engine:
         params = NotifyErrorParams(error_id=error_id, error_type=error_type)
         self._remember_origin(error_id, ref)
         subscribed = {s.session_id for s in self._subscriptions.values() if s.ref == ref}
+        # An error of a child engine itself goes only to the sessions that may see one of
+        # its components, so that it does not reveal an engine an allow list hides.
+        source = None if ref else self._owner_of(error_id)
+        child = source if source is not None and source is not self._local else None
         for session in list(self._sessions.values()):
             if not session.connected:
                 continue
             if (
-                not ref
-                or session.trusted
+                session.trusted
+                or (not ref and (child is None or self._sees_any(session, child)))
                 or session.id in self._binds.get(ref, set())
                 or session.id in subscribed
             ):
@@ -905,9 +909,12 @@ class Engine:
             found = profile.event_profiles if events else profile.query_profiles
             return [m for m in found if m.name == name]
 
+        # Only the components the session may see, so that a condition answers the same
+        # whether a hidden component declares the message or not.
         argument_names = {
             a.name
-            for profile, _ in components.values()
+            for ref, (profile, _) in components.items()
+            if session.allow.can_see(ref)
             for m in messages(profile)
             for a in m.arguments
         }
@@ -984,10 +991,23 @@ class Engine:
         sent about components it may see, or about the engine itself. The others answer
         like an unknown id, so they do not reveal the components it cannot see.
         """
-        if session.allow is ALLOW_ALL:
+        if session.allow.sees_everything:
             return True
         ref = self._origins.get(assigned_id)
-        return ref is not None and (not ref or session.allow.can_see(ref))
+        if ref is None:
+            return False
+        if ref:
+            return session.allow.can_see(ref)
+        source = self._owner_of(assigned_id)
+        return source is self._local or (
+            source is not None and self._sees_any(session, source)
+        )
+
+    def _sees_any(self, session: Session, source: ComponentSource) -> bool:
+        """Whether a session may see at least one component of a source."""
+        return session.allow.sees_everything or any(
+            session.allow.can_see(ref) for ref in source.profiles()
+        )
 
     def _holds(self, session: Session, ref: str) -> bool:
         """Whether a session may use the Command interface on a component."""
@@ -1123,15 +1143,22 @@ def _empty_filter(condition: str) -> bool:
 def _hide(profile: HRIEngineProfileType, allow: AllowList) -> HRIEngineProfileType | None:
     """An engine profile without the components an allow list hides.
 
-    An engine whose components are all hidden is left out, so its id reveals nothing.
-    An engine with no components hides none and stays, as without an allow list.
+    An engine is left out when its components, and those of the engines below it, are
+    all hidden, so its id reveals nothing. An engine with no components anywhere below
+    it hides none and stays, as without an allow list.
     """
+    if not _has_components(profile):
+        return profile
     sub_profiles = [h for p in profile.sub_profiles if (h := _hide(p, allow)) is not None]
     component_ids = [ref for ref in profile.component_ids if allow.can_see(ref)]
-    had = bool(profile.component_ids) or bool(profile.sub_profiles)
-    if had and not component_ids and not sub_profiles:
+    if not component_ids and not any(_has_components(p) for p in sub_profiles):
         return None
     return profile.model_copy(update={"sub_profiles": sub_profiles, "component_ids": component_ids})
+
+
+def _has_components(profile: HRIEngineProfileType) -> bool:
+    """Whether an engine, or an engine below it, has a component."""
+    return bool(profile.component_ids) or any(_has_components(p) for p in profile.sub_profiles)
 
 
 def _trim(profile: HRIEngineProfileType, chosen: set[str]) -> HRIEngineProfileType | None:

@@ -22,7 +22,14 @@ from openrois.engine.auth import (
     TrustedHeader,
     hash_token,
 )
-from tests._support import CHILD_TIMEOUT, Navigation, PersonDetection, RpcClient, wait_until
+from tests._support import (
+    CHILD_TIMEOUT,
+    Microphone,
+    Navigation,
+    PersonDetection,
+    RpcClient,
+    wait_until,
+)
 
 OPERATOR, OBSERVER, ADAPTER = "ort_operator", "ort_observer", "ort_adapter"
 LOWER = "ort_lower"
@@ -396,3 +403,102 @@ def test_an_adapter_entry_defaults_to_its_name() -> None:
     )
     assert identity is not None and identity.kind == "adapter"
     assert identity.may_serve("kachaka") and not identity.may_serve("kachaka2")
+
+
+async def test_an_error_of_a_hidden_engine_reaches_no_one_who_cannot_see_it(
+    secured: Secured,
+) -> None:
+    other = Engine("other")
+    other.add_component("navigation", Navigation())
+    task = asyncio.create_task(WsClient(other, secured.url, token=ADAPTER).run_async())
+    try:
+        await wait_until(lambda: "other" in secured.engine.child_engine_ids())
+        observer = await _client(secured.url, OBSERVER)
+        operator = await _client(secured.url, OPERATOR)
+        other.raise_status(ComponentStatus.ERROR, "The lab door sensor is broken.")
+        await wait_until(lambda: bool(_notified(operator, "rois.system.notify_error")))
+        [error] = _notified(operator, "rois.system.notify_error")
+        assert error["error_id"].startswith("other/")
+        await asyncio.sleep(0.05)
+        assert _notified(observer, "rois.system.notify_error") == []
+        assert (await observer.call("rois.system.get_error_detail", condition="",
+                                    error_id=error["error_id"]))["return_code"] == "BAD_PARAMETER"
+        assert (await operator.call("rois.system.get_error_detail", condition="",
+                                    error_id=error["error_id"]))["return_code"] == "OK"
+        await observer.close()
+        await operator.close()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_a_hidden_component_leaves_no_trace_in_a_query_condition(
+    secured: Secured,
+) -> None:
+    other = Engine("other")
+    other.add_component("microphone", Microphone())
+    task = asyncio.create_task(WsClient(other, secured.url, token=ADAPTER).run_async())
+    try:
+        await wait_until(lambda: "other" in secured.engine.child_engine_ids())
+        observer = await _client(secured.url, OBSERVER)
+        reply = await observer.call(
+            "rois.query.query", query_type="get_stream_status", condition="stream_id = 'a1'"
+        )
+        # The same answer as without the microphone: stream_id is no argument it can see.
+        assert reply["return_code"] == "BAD_PARAMETER"
+        await observer.close()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+def test_a_hidden_engine_with_an_empty_engine_below_leaves_the_profile() -> None:
+    from openrois.interfaces import HRIEngineProfileType, RoISIdentifierType
+
+    from openrois.engine.engine import _hide
+
+    def engine(code: str, refs: list[str], subs: list[HRIEngineProfileType]
+               ) -> HRIEngineProfileType:
+        return HRIEngineProfileType(
+            identifier=RoISIdentifierType(authority="OpenRoIS", code=code),
+            component_ids=refs, sub_profiles=subs,
+        )
+
+    allow = AllowList(see=("robot/*",), bind=())
+    kachaka = engine("kachaka", ["kachaka/navigation"], [engine("x", [], [])])
+    assert _hide(kachaka, allow) is None
+    assert _hide(engine("empty", [], []), allow) is not None
+
+
+async def test_a_handshake_that_fails_after_authentication_leaves_nothing_behind(
+    secured: Secured,
+) -> None:
+    for _ in range(3):
+        reader, writer = await asyncio.open_connection("127.0.0.1", secured.server.port)
+        writer.write(f"GET / HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {OPERATOR}\r\n\r\n"
+                     .encode())
+        await writer.drain()
+        await reader.read()
+        writer.close()
+    await wait_until(lambda: len(secured.server._identities) == 0)
+
+
+def test_the_trusted_header_is_refused_when_sent_twice_and_ipv4_mapped_proxies_pass() -> None:
+    auth = AuthFile.model_validate({"trusted_header": {
+        "header": "X-Forwarded-User", "proxies": ["127.0.0.1"],
+        "users": [{"name": "alice", "allow": {"see": ["*"], "bind": []}}]}})
+    header = auth.authenticator()
+
+    def request(user: str, address: str) -> Request:
+        return Request(path="/", headers={"x-forwarded-user": user},
+                       remote_address=address, query={})
+
+    assert header.authenticate(request("alice", "::ffff:127.0.0.1")) is not None
+    assert header.authenticate(request("alice, mallory", "127.0.0.1")) is None
+
+
+def test_the_filter_redacts_a_percent_escaped_token_name() -> None:
+    record = logging.LogRecord("websockets.server", logging.DEBUG, __file__, 1,
+                               "< GET /?%74oken=ort_secret HTTP/1.1", None, None)
+    RedactCredentials().filter(record)
+    assert "ort_secret" not in record.getMessage()

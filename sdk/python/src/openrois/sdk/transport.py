@@ -43,7 +43,8 @@ logger = logging.getLogger(__name__)
 #: What stands for a token in a log record or an error.
 REDACTED = "REDACTED"
 
-_TOKEN_PARAM = re.compile(r"([?&]token=)[^&#\s\"']+")
+# Also with a name spelled with percent escapes, which a query parser accepts as well.
+_TOKEN_PARAM = re.compile(r"(?i)([?&](?:t|%74)(?:o|%6f)(?:k|%6b)(?:e|%65)(?:n|%6e)=)[^&#\s\"']+")
 _AUTHORIZATION = re.compile(r"(?im)^([<>] authorization:\s*).*$")
 
 
@@ -346,9 +347,11 @@ class WebSocketTransport(Emitter):
             )
             raise RoISConnectionError(message, shown) from error
         except (OSError, WebSocketException, ValueError) as error:
+            # The cause can quote the URL, so it is dropped when the URL holds a token.
+            cause = error if shown == url else None
             raise RoISConnectionError(
                 redact(f"WebSocket connection failed: {error}"), shown
-            ) from error
+            ) from cause
         else:
             if self._state is TransportState.CLOSING:
                 # close() ran after the handshake had ended, too late to stop it. Set aside,

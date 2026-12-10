@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections.abc import Iterable
 from functools import partial
 from http import HTTPStatus
 from typing import Any
@@ -81,7 +82,10 @@ class WsServer:
         self._engine = engine
         self._child_timeout = child_timeout
         self._authenticator = authenticator
-        self._identities: dict[int, Identity] = {}
+        # The identity of each connection, from the upgrade until its handler starts. A
+        # handshake that fails after authentication never reaches the handler, so
+        # _check_response drops its entry.
+        self._identities: dict[ServerConnection, Identity] = {}
         self._server: Server | None = None
 
     @property
@@ -111,7 +115,11 @@ class WsServer:
                 :attr:`port`.
         """
         self._server = await serve(
-            self._handle_connection, host, port, process_request=self._check_request
+            self._handle_connection,
+            host,
+            port,
+            process_request=self._check_request,
+            process_response=self._check_response,
         )
         logger.info("Listening on ws://%s:%d", host, self.port)
 
@@ -138,7 +146,7 @@ class WsServer:
         identity = self._authenticator.authenticate(
             Request(
                 path=url.path,
-                headers={k.lower(): v for k, v in request.headers.raw_items()},
+                headers=_folded(request.headers.raw_items()),
                 remote_address=remote[0] if remote else None,
                 query=dict(parse_qsl(url.query)),
             )
@@ -150,11 +158,18 @@ class WsServer:
         if wants_adapter != (identity.kind == "adapter"):
             logger.warning("Refused %s %s on %s", identity.kind, identity.name, url.path)
             return connection.respond(HTTPStatus.FORBIDDEN, "Wrong credentials for this path.\n")
-        self._identities[id(connection)] = identity
+        self._identities[connection] = identity
         return None
 
+    def _check_response(
+        self, connection: ServerConnection, request: HttpRequest, response: Response
+    ) -> None:
+        """Forget the identity of an upgrade that the handshake did not accept."""
+        if response.status_code != HTTPStatus.SWITCHING_PROTOCOLS:
+            self._identities.pop(connection, None)
+
     async def _handle_connection(self, connection: ServerConnection) -> None:
-        identity = self._identities.pop(id(connection), None)
+        identity = self._identities.pop(connection, None)
         path = urlsplit(connection.request.path).path if connection.request else ""
         if path == ADAPTER_PATH:
             if identity is not None:
@@ -275,3 +290,12 @@ def _decode(raw: str | bytes) -> dict[str, Any] | None:
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         return None
     return payload if isinstance(payload, dict) else None
+
+
+def _folded(items: Iterable[tuple[str, str]]) -> dict[str, str]:
+    """Headers by lower-case name, with repeated ones joined by commas as HTTP does."""
+    headers: dict[str, str] = {}
+    for name, value in items:
+        key = name.lower()
+        headers[key] = f"{headers[key]}, {value}" if key in headers else value
+    return headers

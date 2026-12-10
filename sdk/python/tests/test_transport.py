@@ -1431,3 +1431,4 @@ class TestTokens:
             await transport.connect(f"ws://127.0.0.1:{port}/?token=ort_query_secret")
         assert "ort_query_secret" not in str(caught.value)
         assert caught.value.url == f"ws://127.0.0.1:{port}/?token=REDACTED"
+        assert caught.value.__cause__ is None

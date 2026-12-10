@@ -65,6 +65,11 @@ class AllowList:
     see: tuple[str, ...] = ("*",)
     bind: tuple[str, ...] = ("*",)
 
+    @property
+    def sees_everything(self) -> bool:
+        """Whether the list hides nothing, as with the pattern ``*``."""
+        return "*" in self.see
+
     def can_see(self, ref: str) -> bool:
         return any(fnmatchcase(ref, pattern) for pattern in self.see)
 
@@ -277,7 +282,9 @@ class TrustedHeader:
 
     def authenticate(self, request: Request) -> Identity | None:
         user = request.headers.get(self._header, "").strip()
-        if not user or not self._from_proxy(request.remote_address):
+        # A comma means the header came more than once, or a proxy appended to one the
+        # client sent: there is no telling which value the proxy set.
+        if not user or "," in user or not self._from_proxy(request.remote_address):
             return None
         allow = self._users.get(user, self._default)
         return Identity(user, "client", allow) if allow is not None else None
@@ -289,6 +296,9 @@ class TrustedHeader:
             ip = ipaddress.ip_address(address)
         except ValueError:
             return False
+        # A dual-stack listener reports an IPv4 proxy as ::ffff:a.b.c.d.
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
         return any(ip in network for network in self._proxies)
 
 
@@ -312,8 +322,10 @@ class AnyOf:
 REDACTED = "REDACTED"
 
 _CREDENTIALS = (
-    # The value of a token query parameter, in a request line or a URL.
-    (re.compile(r"([?&]token=)[^&#\s\"']+"), r"\1" + REDACTED),
+    # The value of a token query parameter, in a request line or a URL, also with a name
+    # spelled with percent escapes, which the query parser accepts as well.
+    (re.compile(r"(?i)([?&](?:t|%74)(?:o|%6f)(?:k|%6b)(?:e|%65)(?:n|%6e)=)[^&#\s\"']+"),
+     r"\1" + REDACTED),
     # The value of an Authorization header, as websockets logs headers at debug level.
     (re.compile(r"(?im)^([<>] authorization:\s*).*$"), r"\1" + REDACTED),
 )
