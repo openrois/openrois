@@ -3,28 +3,33 @@
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import logging
 import signal
 
 from openrois.engine import Engine, WsServer
+from openrois.engine.auth import AuthFile
 
-from openrois.gateway.config import GatewayConfig
+from openrois.gateway.config import GatewayConfig, is_loopback
 
 logger = logging.getLogger(__name__)
+
+#: How to turn authentication on and put TLS in front of the gateway.
+SECURING_GUIDE = "https://github.com/openrois/openrois/blob/dev/docs/securing-a-gateway.md"
 
 #: The signals that stop the gateway gracefully.
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 
 
-def is_loopback(host: str) -> bool:
-    """Whether an address to bind reaches only this machine."""
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
+def describe(auth: AuthFile) -> str:
+    """What an auth file admits, for the log: ``2 clients, 1 adapter, trusted header``."""
+
+    def count(n: int, noun: str) -> str:
+        return f"{n} {noun}" + ("" if n == 1 else "s")
+
+    parts = [count(len(auth.clients), "client"), count(len(auth.adapters), "adapter")]
+    if auth.trusted_header is not None:
+        parts.append("trusted header")
+    return ", ".join(parts)
 
 
 class Gateway:
@@ -38,7 +43,14 @@ class Gateway:
     def __init__(self, config: GatewayConfig) -> None:
         self.config = config
         self.engine = Engine(config.engine_id)
-        self.server = WsServer(self.engine, child_timeout=config.child_timeout)
+        self.auth = AuthFile.load(config.auth_file) if config.auth_file else None
+        authenticator = self.auth.authenticator() if self.auth else None
+        self.server = WsServer(
+            self.engine,
+            child_timeout=config.child_timeout,
+            authenticator=authenticator,
+            allowed_origins=config.allowed_origins,
+        )
 
     @property
     def port(self) -> int:
@@ -49,11 +61,36 @@ class Gateway:
         """Start listening. Returns once the gateway accepts connections."""
         await self.engine.start()
         await self.server.start(self.config.host, self.config.port)
-        if not is_loopback(self.config.host):
+        beyond = not is_loopback(self.config.host)
+        if "*" in self.config.allowed_origins:
             logger.warning(
-                "Listening on %s, beyond this machine, with no TLS and no authentication. "
-                "Use a network you trust.",
+                "Allowed origins include *: any web page a browser on this network opens "
+                "can connect to this gateway through that browser. See %s",
+                SECURING_GUIDE,
+            )
+        if self.auth is not None:
+            logger.info("Authentication on: %s", describe(self.auth))
+            if beyond:
+                logger.warning(
+                    "Listening on %s, beyond this machine, with no TLS. Put a reverse proxy "
+                    "that terminates TLS in front of it. See %s",
+                    self.config.host,
+                    SECURING_GUIDE,
+                )
+        elif beyond:
+            logger.warning(
+                "Listening on %s with no authentication and no TLS: anyone on the network "
+                "can see and command every robot behind this gateway. To turn "
+                "authentication on, run 'openrois-gateway auth add NAME' for each client "
+                "and adapter, and start with --auth-file auth.yaml. See %s",
                 self.config.host,
+                SECURING_GUIDE,
+            )
+        else:
+            logger.info(
+                "Authentication is off: every process on this machine may see and command "
+                "every component. See %s",
+                SECURING_GUIDE,
             )
 
     async def stop(self) -> None:

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Authentication and authorization of the peers of a `WsServer`, an OpenRoIS extension outside the RoIS messages, in `openrois.engine.auth`. An `Authenticator` checks every WebSocket upgrade request, before any RoIS message: one without a valid identity gets HTTP 401, and an identity on the wrong path (a client on `/adapter`, an adapter elsewhere) gets 403. `AuthFile` reads a YAML file of hashed bearer tokens for clients and adapters, and optionally trusts a user name header set by a reverse proxy on listed addresses (`TrustedHeader`). A bearer token comes in the `Authorization` header, or in the `token` query parameter for browsers, which cannot set WebSocket headers.
+- Each client identity carries an allow list of component refs, as shell-style patterns: the refs it may see (`search`, `get_profile`, `query`, `subscribe`) and the refs it may bind (`bind`, `bind_any`). The Command interface needs a bind. A component the session may not see answers like a component that does not exist: `UNSUPPORTED` for an operation on its ref, and `BAD_PARAMETER` for `get_command_result`, `get_event_detail` and `get_error_detail` on its ids. A component it may see but not bind answers `bind` with `ERROR`.
+- `WsServer(authenticator=...)`, `Engine.open_session(identity=..., allow=...)`, and `WsServer.authenticates`. The server logs each identity that signs in by name, never its token.
+- `WsClient(token=...)` and the adapter setting `gateway_token`, which an adapter takes from `OPENROIS_ADAPTER_GATEWAY_TOKEN`, and never from a flag, which would show it in the process list. An adapter that predates the setting picks the variable up unchanged.
+- `WsServer` and `WsClient` install `RedactCredentials` on the websockets loggers, which log every request line and header at debug level, so a `token` query parameter or an `Authorization` header shows as `REDACTED` in the log.
+- An adapter token serves only the engine ids its entry lists in `engine_ids`, as shell-style patterns, by default its name. The gateway refuses a child engine whose profile names another engine id, at discovery and after every profile change, and closes its connection with code 1008. So one adapter's token cannot register components under another adapter's engine id, which the allow lists of clients name.
+- `WsServer(allowed_origins=...)` refuses a WebSocket upgrade whose `Origin` is not on the list with HTTP 403, before authentication and on every path, because a browser applies no same-origin rule to WebSockets. A request without an `Origin`, from a program, passes. `origin_allowed` and `LOCAL_ORIGINS` give the patterns: an origin, an origin ending in `:*` for any port, or `*`.
+- A client limited by an allow list learns nothing of the components it may not see from the errors, events and conditions of others: an error of a child engine reaches only the sessions that may see one of its components, a child's event whose id names another engine is dropped, and the argument names a `query` or `subscribe` condition accepts come only from components the session may see. A client whose allow list sees `*` is not limited at all.
+
+### Changed
+
+- `openrois-engine` 0.2.0 requires `openrois-components-core` 0.2.0 or later, before 0.3, and `openrois-interfaces` 0.1.0 or later, before 0.3.
+
 ## [0.1.0] - 2026-11-10
 
 ### Changed

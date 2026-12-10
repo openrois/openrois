@@ -120,6 +120,13 @@ class AdapterConfig(BaseModel):
         min_length=1,
         description="WebSocket URL of the gateway the adapter connects to.",
     )
+    gateway_token: str | None = Field(
+        default=None,
+        description=(
+            "Bearer token of the adapter, for a gateway that authenticates (OpenRoIS "
+            "extension). Prefer the environment to the YAML file for it."
+        ),
+    )
     engine_id: str = Field(
         description="Engine id of the adapter, the first part of every component ref.",
     )
@@ -141,7 +148,9 @@ class AdapterConfig(BaseModel):
 
 
 #: The settings of AdapterConfig that the environment and the flags may set.
-ADAPTER_SETTINGS = ("gateway_url", "engine_id", "robot_address", "log_level")
+ADAPTER_SETTINGS = (
+    "gateway_url", "gateway_token", "engine_id", "robot_address", "log_level"
+)
 
 
 def check_engine_id(value: str) -> str:
@@ -209,7 +218,8 @@ def load_adapter_config[C: AdapterConfig](
         names=ADAPTER_SETTINGS,
         environ=os.environ if environ is None else environ,
         config_file=args.config,
-        flags={name: getattr(args, name) for name in ADAPTER_SETTINGS},
+        # No flag for gateway_token: a token on the command line shows in the process list.
+        flags={name: getattr(args, name, None) for name in ADAPTER_SETTINGS},
     )
 
 

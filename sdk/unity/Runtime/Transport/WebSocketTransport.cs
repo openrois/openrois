@@ -242,13 +242,21 @@ namespace OpenRoIS.Sdk.Transport
     /// run from then on.
     /// </remarks>
     /// <param name="url">The WebSocket URL, for example <c>ws://127.0.0.1:8765</c>.</param>
+    /// <param name="token">A bearer token for a gateway that authenticates
+    /// (OpenRoIS extension), sent as <c>Authorization: Bearer</c>. Null or
+    /// empty sends no header.</param>
     /// <param name="cancellationToken">Ends the attempt.</param>
     /// <exception cref="RoISConnectionException">The connection failed or
     /// timed out, <see cref="CloseAsync"/> ran first, or this transport is
-    /// not disconnected.</exception>
-    /// <exception cref="OperationCanceledException">The token fired.</exception>
-    public async Task ConnectAsync(string url, CancellationToken cancellationToken = default)
+    /// not disconnected. A gateway that refuses the token fails the
+    /// handshake with HTTP 401.</exception>
+    /// <exception cref="OperationCanceledException">The cancellation token fired.</exception>
+    /// <exception cref="ArgumentException">The token holds a character that
+    /// an HTTP header cannot carry.</exception>
+    public async Task ConnectAsync(
+        string url, string? token = null, CancellationToken cancellationToken = default)
     {
+      CheckToken(token);
       cancellationToken.ThrowIfCancellationRequested();
       var context = SynchronizationContext.Current;
       var ended = new TaskCompletionSource<bool>(
@@ -273,6 +281,10 @@ namespace OpenRoIS.Sdk.Transport
       try
       {
         socket = new ClientWebSocket();
+        if (!string.IsNullOrEmpty(token))
+        {
+          socket.Options.SetRequestHeader("Authorization", "Bearer " + token);
+        }
         attempt.CancelAfter(_connectTimeout);
         var opening = socket.ConnectAsync(new Uri(url), attempt.Token);
 
@@ -502,6 +514,28 @@ namespace OpenRoIS.Sdk.Transport
         throw new ArgumentOutOfRangeException(name, timeout, "A timeout has to fit a timer.");
       }
       return timeout;
+    }
+
+    /// <summary>Refuse a token that cannot go out in a header.</summary>
+    /// <remarks>
+    /// Checked here, because the error the socket raises for a bad header
+    /// differs between runtimes. The message never quotes the token, which
+    /// is a secret.
+    /// </remarks>
+    internal static void CheckToken(string? token)
+    {
+      if (token == null)
+      {
+        return;
+      }
+      foreach (var character in token)
+      {
+        if (character < '!' || character > '~')
+        {
+          throw new ArgumentException(
+              "A token can hold only visible ASCII characters", nameof(token));
+        }
+      }
     }
 
     private static string Seconds(TimeSpan timeout)

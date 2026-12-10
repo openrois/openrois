@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `RoISClient.connect(url, token=...)` sends a bearer token to a gateway that authenticates (OpenRoIS extension), in the `Authorization` header of the WebSocket upgrade. Without `token`, it takes the `OPENROIS_TOKEN` environment variable. A gateway that refuses the token answers HTTP 401, which `connect` raises as `RoISConnectionError`.
+- The token never reaches the log or an error: the debug records of the websockets client show the `Authorization` header and a `token` query parameter as `REDACTED`, and so does the `url` of a `RoISConnectionError`.
+
+### Changed
+
+- `openrois-sdk` 0.2.0 requires `openrois-interfaces` 0.1.0 or later, before 0.3.
+
 ## [0.1.0] - 2026-11-10
 
 ### Changed

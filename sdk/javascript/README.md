@@ -180,7 +180,19 @@ try {
 
 The package is one ES module build, with no separate CommonJS build. `import` works in Node.js 22.12 or later and in browsers, and `require` works from Node.js 22.12. `moduleResolution` can be `nodenext` or `bundler`. It uses the global `WebSocket`, which both have, so it installs no WebSocket package.
 
-Browsers are the target, but this release has run in headless Chromium only. Firefox and Safari have not been run. `wss://` has not been exercised: every run used `ws://`. The gateway does not authenticate connections in the alpha releases, so use it on trusted networks only.
+Browsers are the target, but this release has run in headless Chromium only. Firefox and Safari have not been run. `wss://` has not been exercised: every run used `ws://`. Use a gateway that does not authenticate connections on trusted networks only.
+
+### Tokens
+
+A gateway that authenticates (OpenRoIS extension) refuses a WebSocket upgrade without a valid bearer token, with HTTP 401. Pass the token to `connect()`:
+
+```ts
+const client = await RoISClient.connect("wss://gateway.example.com", { token });
+```
+
+In Node.js the token defaults to the `OPENROIS_TOKEN` environment variable, and goes in the `Authorization: Bearer` header. A browser cannot set headers on a WebSocket, so there it goes in the `token` query parameter of the URL, next to the URL's other parameters. Use `wss://` there, because the URL crosses the network in the clear with `ws://`. An empty token sends none. The token never appears in an error: `ConnectionError` carries `REDACTED` in its place, also for a `token` parameter that the URL itself has.
+
+A browser reports a refused upgrade as a failed connection, with no status code, so a missing token looks like an unreachable gateway there.
 
 `RoISClient.connect()` takes the transport options, with times in milliseconds:
 
@@ -194,9 +206,9 @@ const client = await RoISClient.connect("ws://localhost:8765", {
 |--------|---------|---------|
 | `requestTimeout` | 30000 | How long a request waits for its response |
 | `connectTimeout` | 10000 | How long the WebSocket has to open |
-| `webSocketFactory` | The global `WebSocket` | Creates the socket for a URL |
+| `webSocketFactory` | The global `WebSocket` | Creates the socket for a URL and the headers to send |
 
-`webSocketFactory` is for a socket the global `WebSocket` cannot open, for example one with headers through the `ws` package:
+`webSocketFactory` is for a socket the global `WebSocket` cannot open, for example one with more headers through the `ws` package. Its second argument holds the `Authorization` header of a token in Node.js, so pass it on:
 
 ```ts
 import WebSocket from "ws";
@@ -204,8 +216,8 @@ import type { WebSocketLike } from "@openrois/sdk/transport";
 
 const client = await RoISClient.connect("wss://engine.example.com", {
   transport: {
-    webSocketFactory: (url) =>
-      new WebSocket(url, { headers: { "x-site": "lab-1" } }) as unknown as WebSocketLike,
+    webSocketFactory: (url, headers) =>
+      new WebSocket(url, { headers: { ...headers, "x-site": "lab-1" } }) as unknown as WebSocketLike,
   },
 });
 ```
@@ -223,7 +235,7 @@ const result = await client.transport.send("vendor.custom.method", { level: 3 })
 | Import path | Contents |
 |---|---|
 | `@openrois/sdk` | `RoISClient`, its types, the errors, and the condition builders |
-| `@openrois/sdk/transport` | `WebSocketTransport`, `WebSocketLike`, `TransportOptions`, `TransportEvents`, `TransportState`, and the transport errors |
+| `@openrois/sdk/transport` | `WebSocketTransport`, `WebSocketLike`, `WebSocketFactory`, `TransportOptions`, `ConnectOptions`, `TransportEvents`, `TransportState`, and the transport errors |
 
 ## Tested Versions
 

@@ -13,11 +13,13 @@ FROM python:3.12-slim AS build
 WORKDIR /src
 COPY interfaces/python interfaces/python
 COPY engine engine
+COPY components/core components/core
 COPY services/gateway services/gateway
-# Build wheels for the three packages and every dependency, so the runtime stage
-# installs offline and carries no source tree or build tools.
+# Build wheels for the four packages and every dependency, so the runtime stage
+# installs offline and carries no source tree or build tools. The engine requires the
+# component SDK of its own version, so it comes from the tree too.
 RUN pip wheel --no-cache-dir --wheel-dir /wheels ./interfaces/python ./engine \
-    ./services/gateway
+    ./components/core ./services/gateway
 
 
 FROM python:3.12-slim
@@ -34,8 +36,9 @@ RUN useradd --system --uid 10001 --no-create-home openrois
 USER openrois
 
 # Inside the container the gateway listens on every interface, so Docker can publish
-# the port. Publish it on 127.0.0.1 unless the network is trusted: the gateway does not
-# authenticate its peers.
+# the port. Publish it on 127.0.0.1, or mount an auth file and set
+# OPENROIS_GATEWAY_AUTH_FILE: without one, anyone who reaches the port can command the
+# robots, and the gateway logs a warning saying so.
 ENV OPENROIS_GATEWAY_HOST=0.0.0.0
 EXPOSE 8765
 

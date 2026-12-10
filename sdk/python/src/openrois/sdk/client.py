@@ -39,6 +39,7 @@ Wire binding: docs/rois-reference.md section 17.
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Self, overload
@@ -104,8 +105,11 @@ class Connecting:
     ``async with await``, as ``websockets.connect`` allows.
     """
 
-    def __init__(self, url: str, request_timeout: float, connect_timeout: float) -> None:
+    def __init__(
+        self, url: str, request_timeout: float, connect_timeout: float, token: str | None = None
+    ) -> None:
         self._url = url
+        self._token = token
         self._request_timeout = request_timeout
         self._connect_timeout = connect_timeout
         self._client: RoISClient | None = None
@@ -127,7 +131,7 @@ class Connecting:
             request_timeout=self._request_timeout,
             connect_timeout=self._connect_timeout,
         )
-        await wire.connect(self._url)
+        await wire.connect(self._url, token=self._token)
         client = RoISClient(wire)
         try:
             await client._call("rois.system.connect")
@@ -238,6 +242,7 @@ class RoISClient(Emitter):
         *,
         request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
         connect_timeout: float = DEFAULT_CONNECT_TIMEOUT,
+        token: str | None = None,
     ) -> Connecting:
         """Open a connection to an engine and run rois.system.connect.
 
@@ -248,12 +253,15 @@ class RoISClient(Emitter):
             url: The engine's WebSocket URL, for example ``ws://127.0.0.1:8765``.
             request_timeout: The seconds a request waits for its reply.
             connect_timeout: The seconds the WebSocket has to open.
+            token: A bearer token for a gateway that authenticates (OpenRoIS
+                extension). Defaults to the ``OPENROIS_TOKEN`` environment variable.
 
         Raises:
             RoISConnectionError: The WebSocket cannot be opened.
             RoISError: The engine answers connect with a code other than OK.
         """
-        return Connecting(url, request_timeout, connect_timeout)
+        token = token if token is not None else os.environ.get("OPENROIS_TOKEN") or None
+        return Connecting(url, request_timeout, connect_timeout, token)
 
     async def disconnect(self) -> None:
         """Run rois.system.disconnect and close the connection.

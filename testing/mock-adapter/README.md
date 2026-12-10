@@ -58,10 +58,19 @@ python testing/mock-adapter/mock_adapter.py --config testing/mock-adapter/adapte
 |---------|-------------------|------|-------------|---------|
 | Gateway URL | `gateway_url` | `--gateway-url` | `OPENROIS_ADAPTER_GATEWAY_URL` | `ws://127.0.0.1:8765` |
 | Engine id, the first part of every ref | `engine_id` | `--engine-id` | `OPENROIS_ADAPTER_ENGINE_ID` | `mock` |
+| Token, for a gateway with an auth file | | | `OPENROIS_ADAPTER_GATEWAY_TOKEN` | None |
 | Log level | `log_level` | `--log-level` | `OPENROIS_ADAPTER_LOG_LEVEL` | `info` |
 | Factor on every delay | `time_scale` | | | `1.0` |
 
 The mock adapter reaches no robot, so it ignores `robot_address`.
+
+For a gateway with an auth file, give the adapter a token that may serve both of its engine
+ids: `mock_peer` is the engine that `mock/fault` connects and disconnects to change the
+profile.
+
+```bash
+openrois-gateway auth add mock --adapter --engine-id mock --engine-id mock_peer
+```
 
 ## Read It as an Example
 

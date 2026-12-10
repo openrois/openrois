@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -116,6 +117,7 @@ from openrois.interfaces.service import (
 from openrois.interfaces.values import decode_value
 from pydantic import BaseModel
 
+from openrois.engine.auth import ALLOW_ALL, AllowList
 from openrois.engine.local import LocalComponent, LocalComponents
 from openrois.engine.session import Notify, Session
 from openrois.engine.source import ComponentSource, Deliver
@@ -124,6 +126,9 @@ logger = logging.getLogger(__name__)
 
 # How many finished commands the table keeps, for get_command_result and duplicate ids.
 _COMMANDS_KEPT = 4096
+#: How many event and error ids the engine remembers the component of, the oldest
+#: forgotten first, for the allow lists of get_event_detail and get_error_detail.
+_ORIGINS_KEPT = 65536
 
 _STATUS_QUERY = "component_status"
 
@@ -205,6 +210,7 @@ class Engine:
         self._sessions: dict[str, Session] = {}
         self._binds: dict[str, set[str]] = {}
         self._commands: dict[str, _Command] = {}
+        self._origins: OrderedDict[str, str] = OrderedDict()
         self._subscriptions: dict[str, _Subscription] = {}
         self._sequences: dict[str, _Sequences] = {}
         self._tasks: set[asyncio.Task[None]] = set()
@@ -323,13 +329,22 @@ class Engine:
 
     # -- Sessions ------------------------------------------------------------------------
 
-    def open_session(self, notify: Notify, *, trusted: bool = False) -> Session:
+    def open_session(
+        self,
+        notify: Notify,
+        *,
+        trusted: bool = False,
+        identity: str | None = None,
+        allow: AllowList = ALLOW_ALL,
+    ) -> Session:
         """Open a session for a client, or with ``trusted`` for the parent engine.
 
-        The session is served once it has sent ``rois.system.connect``.
+        The session is served once it has sent ``rois.system.connect``. ``allow``
+        limits the components it sees and binds (OpenRoIS extension).
         """
         self._next_session += 1
-        session = Session(f"session-{self._next_session}", notify, trusted)
+        session = Session(f"session-{self._next_session}", notify, trusted, identity=identity,
+                          allow=allow)
         self._sessions[session.id] = session
         return session
 
@@ -376,7 +391,7 @@ class Engine:
         return DisconnectResult(return_code=ReturnCode.OK)
 
     async def _get_profile(self, session: Session, params: GetProfileParams) -> GetProfileResult:
-        selected = self._select(params.condition)
+        selected = self._select(session, params.condition)
         if selected is None:
             return GetProfileResult(return_code=ReturnCode.BAD_PARAMETER)
         components = self._components()
@@ -390,6 +405,10 @@ class Engine:
                 trimmed = _trim(profile, chosen)
                 if trimmed is not None:
                     sub_profiles.append(trimmed)
+            elif not session.allow.sees_everything:
+                hidden = _hide(profile, session.allow)
+                if hidden is not None:
+                    sub_profiles.append(hidden)
             else:
                 sub_profiles.append(profile)
         return GetProfileResult(
@@ -406,39 +425,48 @@ class Engine:
         self, session: Session, params: GetErrorDetailParams
     ) -> GetErrorDetailResult:
         source = self._owner_of(params.error_id)
-        if not _empty_filter(params.condition) or source is None:
+        if (
+            not _empty_filter(params.condition)
+            or source is None
+            or not self._may_read(session, params.error_id)
+        ):
             return GetErrorDetailResult(return_code=ReturnCode.BAD_PARAMETER)
         return await source.get_error_detail(params.error_id)
 
     # -- CommandIF -----------------------------------------------------------------------
 
     async def _search(self, session: Session, params: SearchParams) -> SearchResult:
-        selected = self._select(params.condition)
+        selected = self._select(session, params.condition)
         if selected is None:
             return SearchResult(return_code=ReturnCode.BAD_PARAMETER)
         return SearchResult(return_code=ReturnCode.OK, component_ref_list=selected)
 
     async def _bind_request(self, session: Session, params: BindParams) -> BindResult:
         profile = self._profile(params.component_ref)
-        if profile is None:
+        if profile is None or not session.allow.can_see(params.component_ref):
             return BindResult(return_code=ReturnCode.UNSUPPORTED)
+        if not session.allow.can_bind(params.component_ref):
+            return BindResult(return_code=ReturnCode.ERROR)
         return BindResult(return_code=self._bind(session, params.component_ref, profile))
 
     async def _bind_any(self, session: Session, params: BindAnyParams) -> BindAnyResult:
-        selected = self._select(params.condition)
+        selected = self._select(session, params.condition)
         if selected is None:
             return BindAnyResult(return_code=ReturnCode.BAD_PARAMETER)
         if not selected:
             return BindAnyResult(return_code=ReturnCode.UNSUPPORTED)
         components = self._components()
-        for ref in selected:
+        bindable = [ref for ref in selected if session.allow.can_bind(ref)]
+        if not bindable:
+            return BindAnyResult(return_code=ReturnCode.ERROR)
+        for ref in bindable:
             if self._bind(session, ref, components[ref][0]) is ReturnCode.OK:
                 return BindAnyResult(return_code=ReturnCode.OK, component_ref=ref)
         return BindAnyResult(return_code=ReturnCode.OUT_OF_RESOURCES)
 
     async def _release(self, session: Session, params: ReleaseParams) -> ReleaseResult:
         ref = params.component_ref
-        if self._profile(ref) is None:
+        if self._profile(ref) is None or not session.allow.can_see(ref):
             return ReleaseResult(return_code=ReturnCode.UNSUPPORTED)
         self._binds.get(ref, set()).discard(session.id)
         # A bind that ends while the component still runs the caller's commands would
@@ -457,7 +485,7 @@ class Engine:
         self, session: Session, params: GetParameterParams
     ) -> GetParameterResult:
         entry = self._components().get(params.component_ref)
-        if entry is None:
+        if entry is None or not session.allow.can_see(params.component_ref):
             return GetParameterResult(return_code=ReturnCode.UNSUPPORTED)
         if not self._holds(session, params.component_ref):
             return GetParameterResult(return_code=ReturnCode.ERROR)
@@ -467,7 +495,7 @@ class Engine:
         self, session: Session, params: SetParameterParams
     ) -> SetParameterResult:
         entry = self._components().get(params.component_ref)
-        if entry is None:
+        if entry is None or not session.allow.can_see(params.component_ref):
             return SetParameterResult(return_code=ReturnCode.UNSUPPORTED)
         profile, source = entry
         if not self._holds(session, params.component_ref):
@@ -503,7 +531,11 @@ class Engine:
         components = self._components()
         for unit in units:
             entry = components.get(unit.component_ref)
-            if entry is None or not _declares(entry[0], unit.command_type):
+            if (
+                entry is None
+                or not session.allow.can_see(unit.component_ref)
+                or not _declares(entry[0], unit.command_type)
+            ):
                 return ExecuteResult(return_code=ReturnCode.UNSUPPORTED)
         for unit in units:
             if not self._holds(session, unit.component_ref):
@@ -540,7 +572,11 @@ class Engine:
         self, session: Session, params: GetCommandResultParams
     ) -> GetCommandResultResult:
         command = self._commands.get(params.command_id)
-        if not _empty_filter(params.condition) or command is None:
+        if (
+            not _empty_filter(params.condition)
+            or command is None
+            or not session.allow.can_see(command.ref)
+        ):
             return GetCommandResultResult(return_code=ReturnCode.BAD_PARAMETER)
         if command.source is None:
             # The command never ran, because its sequence stopped before it.
@@ -550,7 +586,7 @@ class Engine:
     # -- QueryIF and EventIF -------------------------------------------------------------
 
     async def _query(self, session: Session, params: QueryParams) -> QueryResult:
-        picked = self._pick(params.condition, params.query_type, events=False)
+        picked = self._pick(session, params.condition, params.query_type, events=False)
         if isinstance(picked, ReturnCode):
             return QueryResult(return_code=picked)
         ref, source, arguments, _ = picked
@@ -560,7 +596,7 @@ class Engine:
         return result
 
     async def _subscribe(self, session: Session, params: SubscribeParams) -> SubscribeResult:
-        picked = self._pick(params.condition, params.event_type, events=True)
+        picked = self._pick(session, params.condition, params.event_type, events=True)
         if isinstance(picked, ReturnCode):
             return SubscribeResult(return_code=picked)
         ref, source, arguments, condition = picked
@@ -572,7 +608,7 @@ class Engine:
                 if entry.session_id == session.id and entry.key == key:
                     return SubscribeResult(return_code=ReturnCode.OK, subscribe_id=subscribe_id)
         result = await source.subscribe(
-            ref, params.event_type, arguments, self._deliverer(session)
+            ref, params.event_type, arguments, self._deliverer(session, ref)
         )
         if result.return_code is ReturnCode.OK:
             self._subscriptions[result.subscribe_id] = _Subscription(
@@ -591,7 +627,11 @@ class Engine:
         self, session: Session, params: GetEventDetailParams
     ) -> GetEventDetailResult:
         source = self._owner_of(params.event_id)
-        if not _empty_filter(params.condition) or source is None:
+        if (
+            not _empty_filter(params.condition)
+            or source is None
+            or not self._may_read(session, params.event_id)
+        ):
             return GetEventDetailResult(return_code=ReturnCode.BAD_PARAMETER)
         return await source.get_event_detail(params.event_id)
 
@@ -802,13 +842,18 @@ class Engine:
         subscription lasts).
         """
         params = NotifyErrorParams(error_id=error_id, error_type=error_type)
+        self._remember_origin(error_id, ref)
         subscribed = {s.session_id for s in self._subscriptions.values() if s.ref == ref}
+        # An error of a child engine itself goes only to the sessions that may see one of
+        # its components, so that it does not reveal an engine an allow list hides.
+        source = None if ref else self._owner_of(error_id)
+        child = source if source is not None and source is not self._local else None
         for session in list(self._sessions.values()):
             if not session.connected:
                 continue
             if (
-                not ref
-                or session.trusted
+                session.trusted
+                or (not ref and (child is None or self._sees_any(session, child)))
                 or session.id in self._binds.get(ref, set())
                 or session.id in subscribed
             ):
@@ -828,25 +873,29 @@ class Engine:
         entry = self._components().get(ref)
         return entry[0] if entry is not None else None
 
-    def _select(self, condition: str) -> list[str] | None:
-        """The refs a selection condition matches, or None when it does not parse."""
+    def _select(self, session: Session, condition: str) -> list[str] | None:
+        """The refs a selection condition matches, or None when it does not parse.
+
+        Only the refs the session may see are matched.
+        """
         try:
             parsed = parse_condition(condition)
         except ConditionError:
             return None
-        return self._matching(parsed)
+        return self._matching(session, parsed)
 
-    def _matching(self, selection: Condition) -> list[str]:
+    def _matching(self, session: Session, selection: Condition) -> list[str]:
         return [
             ref
             for ref, (profile, _) in self._components().items()
-            if selection.matches(
+            if session.allow.can_see(ref)
+            and selection.matches(
                 {COMPONENT_REF: ref, COMPONENT_TYPE: component_type_urn(profile.identifier)}
             )
         ]
 
     def _pick(
-        self, condition: str, name: str, *, events: bool
+        self, session: Session, condition: str, name: str, *, events: bool
     ) -> tuple[str, ComponentSource, list[Argument], str] | ReturnCode:
         """The one component a query or a subscribe selects, and its arguments.
 
@@ -860,9 +909,12 @@ class Engine:
             found = profile.event_profiles if events else profile.query_profiles
             return [m for m in found if m.name == name]
 
+        # Only the components the session may see, so that a condition answers the same
+        # whether a hidden component declares the message or not.
         argument_names = {
             a.name
-            for profile, _ in components.values()
+            for ref, (profile, _) in components.items()
+            if session.allow.can_see(ref)
             for m in messages(profile)
             for a in m.arguments
         }
@@ -874,7 +926,9 @@ class Engine:
             tuple(c for c in parsed.comparisons if c.property in SELECTION_PROPERTIES)
         )
         given = [c for c in parsed.comparisons if c.property not in SELECTION_PROPERTIES]
-        candidates = [ref for ref in self._matching(selection) if messages(components[ref][0])]
+        candidates = [
+            ref for ref in self._matching(session, selection) if messages(components[ref][0])
+        ]
         if not candidates:
             return ReturnCode.UNSUPPORTED
         if len(candidates) > 1:
@@ -923,6 +977,38 @@ class Engine:
         holders.add(session.id)
         return ReturnCode.OK
 
+    def _remember_origin(self, assigned_id: str, ref: str) -> None:
+        """Note the component an event or error id is about, empty for the engine."""
+        self._origins[assigned_id] = ref
+        self._origins.move_to_end(assigned_id)
+        while len(self._origins) > _ORIGINS_KEPT:
+            self._origins.popitem(last=False)
+
+    def _may_read(self, session: Session, assigned_id: str) -> bool:
+        """Whether a session may read the detail of an event or an error id.
+
+        A session limited by an allow list reads only the details of ids this engine
+        sent about components it may see, or about the engine itself. The others answer
+        like an unknown id, so they do not reveal the components it cannot see.
+        """
+        if session.allow.sees_everything:
+            return True
+        ref = self._origins.get(assigned_id)
+        if ref is None:
+            return False
+        if ref:
+            return session.allow.can_see(ref)
+        source = self._owner_of(assigned_id)
+        return source is self._local or (
+            source is not None and self._sees_any(session, source)
+        )
+
+    def _sees_any(self, session: Session, source: ComponentSource) -> bool:
+        """Whether a session may see at least one component of a source."""
+        return session.allow.sees_everything or any(
+            session.allow.can_see(ref) for ref in source.profiles()
+        )
+
     def _holds(self, session: Session, ref: str) -> bool:
         """Whether a session may use the Command interface on a component."""
         return session.trusted or session.id in self._binds.get(ref, set())
@@ -939,8 +1025,9 @@ class Engine:
             for r in result.results
         ]
 
-    def _deliverer(self, session: Session) -> Deliver:
+    def _deliverer(self, session: Session, ref: str) -> Deliver:
         def deliver(event: NotifyEventParams) -> None:
+            self._remember_origin(event.event_id, ref)
             if session.connected and session.id in self._sessions:
                 session.notify("rois.event.notify_event", event)
 
@@ -1051,6 +1138,27 @@ def _empty_filter(condition: str) -> bool:
     except ConditionError:
         return False
     return True
+
+
+def _hide(profile: HRIEngineProfileType, allow: AllowList) -> HRIEngineProfileType | None:
+    """An engine profile without the components an allow list hides.
+
+    An engine is left out when its components, and those of the engines below it, are
+    all hidden, so its id reveals nothing. An engine with no components anywhere below
+    it hides none and stays, as without an allow list.
+    """
+    if not _has_components(profile):
+        return profile
+    sub_profiles = [h for p in profile.sub_profiles if (h := _hide(p, allow)) is not None]
+    component_ids = [ref for ref in profile.component_ids if allow.can_see(ref)]
+    if not component_ids and not any(_has_components(p) for p in sub_profiles):
+        return None
+    return profile.model_copy(update={"sub_profiles": sub_profiles, "component_ids": component_ids})
+
+
+def _has_components(profile: HRIEngineProfileType) -> bool:
+    """Whether an engine, or an engine below it, has a component."""
+    return bool(profile.component_ids) or any(_has_components(p) for p in profile.sub_profiles)
 
 
 def _trim(profile: HRIEngineProfileType, chosen: set[str]) -> HRIEngineProfileType | None:

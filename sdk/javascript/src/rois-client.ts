@@ -95,6 +95,7 @@ export {
   RpcError,
   TransportError,
   type TransportOptions,
+  type WebSocketFactory,
 } from "./transport";
 
 // ---------------------------------------------------------------------------
@@ -105,6 +106,20 @@ export {
 export interface ClientOptions {
   /** Transport options: timeouts and a custom WebSocket factory. */
   transport?: TransportOptions;
+  /**
+   * A bearer token for a gateway that authenticates (OpenRoIS extension). Defaults
+   * to the OPENROIS_TOKEN environment variable in Node.js. An empty string sends
+   * none. Node.js sends it as `Authorization: Bearer`, and a browser, which cannot
+   * set WebSocket headers, as the `token` query parameter.
+   */
+  token?: string;
+}
+
+/** The OPENROIS_TOKEN environment variable, where the runtime has an environment. */
+function environmentToken(): string | undefined {
+  // Read through a narrow type, because a browser has no process at all.
+  const { process } = globalThis as { process?: { env?: Record<string, string | undefined> } };
+  return process?.env?.OPENROIS_TOKEN || undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -250,12 +265,15 @@ export class RoISClient extends TypedEmitter<RoISClientEvents> {
    * Open a connection to an engine and run rois.system.connect.
    *
    * @param url - The engine's WebSocket URL, for example "ws://localhost:8765".
+   * @param options - Transport options, and a bearer token for a gateway that
+   *                  authenticates (OpenRoIS extension), which defaults to the
+   *                  OPENROIS_TOKEN environment variable.
    * @throws ConnectionError if the WebSocket cannot be opened.
    * @throws RoISError if the engine answers connect with a code other than OK.
    */
   static async connect(url: string, options?: ClientOptions): Promise<RoISClient> {
     const wire = new WebSocketTransport(options?.transport);
-    await wire.connect(url);
+    await wire.connect(url, { token: options?.token ?? environmentToken() });
     const client = new RoISClient(wire);
     try {
       await client.request(RoISMethods.Connect, {});

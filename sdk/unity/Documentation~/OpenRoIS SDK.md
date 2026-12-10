@@ -49,6 +49,9 @@ Debug.Log(ended[ids[0]]);
 await client.ReleaseAsync(nav);
 ```
 
+For a gateway that authenticates, pass a bearer token with `token:` (OpenRoIS extension).
+Without one, `ConnectAsync` reads the `OPENROIS_TOKEN` environment variable.
+
 The **Navigation Session** sample runs this session against the mock adapter. The
 [README](https://github.com/openrois/openrois/blob/dev/sdk/unity/README.md) covers the
 whole API, the listeners, the exceptions and the mobile lifecycle. The
@@ -86,8 +89,8 @@ OpenRoIS SDK version 0.1.0 includes the following known limitations:
   stripping High.
 - There is no automatic reconnect. A suspended mobile app can lose its socket, and the
   application then connects again and binds again.
-- No authentication. The OpenRoIS gateway does not authenticate connections in the alpha
-  releases. Use it on trusted networks only.
+- `wss://` has not been exercised. Put a reverse proxy that terminates TLS in front of a
+  gateway whenever a token leaves the machine.
 
 ## Package Contents
 

@@ -274,7 +274,7 @@ export function Welcome({ onOpen }: { onOpen: (view: View) => void }) {
         </Card>
       )}
 
-      <CodeBlock code={connectSnippet(state.url)} title="Connect with @openrois/sdk" />
+      <CodeBlock code={connectSnippet(state.url, state.withToken)} title="Connect with @openrois/sdk" />
     </div>
   );
 }

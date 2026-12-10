@@ -222,12 +222,15 @@ namespace OpenRoIS.Sdk.Core.Tests
     private readonly CancellationTokenSource _stopping = new CancellationTokenSource();
     private readonly ConcurrentBag<Task> _serving = new ConcurrentBag<Task>();
     private readonly ConcurrentBag<TcpClient> _accepted = new ConcurrentBag<TcpClient>();
+    private readonly ConcurrentQueue<string> _handshakes = new ConcurrentQueue<string>();
     private readonly Func<Peer, Task>? _handler;
+    private readonly string? _token;
     private readonly Task _accepting;
 
-    private TestServer(Func<Peer, Task>? handler)
+    private TestServer(Func<Peer, Task>? handler, string? token = null)
     {
       _handler = handler;
+      _token = token;
       _listener.Start();
       Url = $"ws://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
       _accepting = AcceptAsync();
@@ -235,10 +238,23 @@ namespace OpenRoIS.Sdk.Core.Tests
 
     internal string Url { get; }
 
+    /// <summary>The HTTP upgrade request of each client, in order.</summary>
+    internal IReadOnlyList<string> Handshakes => _handshakes.ToArray();
+
     /// <summary>Run a handler for each client that connects.</summary>
     internal static TestServer Serving(Func<Peer, Task> handler)
     {
       return new TestServer(handler);
+    }
+
+    /// <summary>
+    /// A server that refuses with HTTP 401 a handshake that does not carry
+    /// <c>Authorization: Bearer</c> and this token, as a gateway that
+    /// authenticates does.
+    /// </summary>
+    internal static TestServer Guarded(string token, Func<Peer, Task> handler)
+    {
+      return new TestServer(handler, token);
     }
 
     /// <summary>
@@ -298,6 +314,15 @@ namespace OpenRoIS.Sdk.Core.Tests
       try
       {
         var request = await ReadRequestAsync(tcp.GetStream());
+        _handshakes.Enqueue(request);
+        if (_token != null && !Header(request, "Authorization").Contains("Bearer " + _token))
+        {
+          const string Refusal =
+              "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+          await tcp.GetStream().WriteAsync(Encoding.ASCII.GetBytes(Refusal), _stopping.Token);
+          tcp.Close();
+          return;
+        }
         if (_handler == null)
         {
           await Task.Delay(Timeout.Infinite, _stopping.Token);
@@ -332,14 +357,20 @@ namespace OpenRoIS.Sdk.Core.Tests
       return Encoding.ASCII.GetString(read.ToArray());
     }
 
+    /// <summary>Every value of a header in an HTTP request.</summary>
+    internal static IReadOnlyList<string> Header(string request, string name)
+    {
+      return request
+          .Split("\r\n")
+          .Where(line => line.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase))
+          .Select(line => line.Substring(name.Length + 1).Trim())
+          .ToArray();
+    }
+
     private async Task AnswerAsync(Stream stream, string request)
     {
       const string Magic = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-      var key = request
-          .Split("\r\n")
-          .First(line => line.StartsWith("Sec-WebSocket-Key:", StringComparison.OrdinalIgnoreCase))
-          .Split(':')[1]
-          .Trim();
+      var key = Header(request, "Sec-WebSocket-Key")[0];
       var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + Magic)));
       var answer = "HTTP/1.1 101 Switching Protocols\r\n"
           + "Upgrade: websocket\r\n"

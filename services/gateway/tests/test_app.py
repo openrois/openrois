@@ -4,27 +4,53 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import AsyncIterator, Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
 from openrois.engine import Engine, WsClient
 from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import InvalidStatus
 
-from openrois.gateway import Gateway, GatewayConfig
+from openrois.gateway import Gateway, GatewayConfig, auth_cli
+from openrois.gateway.app import SECURING_GUIDE
 
 
 @pytest.mark.parametrize(
     ("host", "warned"),
     [("127.0.0.1", False), ("localhost", False), ("::1", False), ("0.0.0.0", True)],
 )
-async def test_a_bind_beyond_loopback_logs_a_warning(
+async def test_a_bind_beyond_loopback_without_auth_logs_one_warning(
     host: str, warned: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
-    gateway = Gateway(GatewayConfig(host=host, port=0))
-    await gateway.start()
-    await gateway.stop()
-    assert ("no authentication" in caplog.text) is warned
+    with caplog.at_level(logging.INFO, logger="openrois.gateway"):
+        gateway = Gateway(GatewayConfig(host=host, port=0))
+        await gateway.start()
+        await gateway.stop()
+    warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    if warned:
+        [warning] = warnings
+        assert "no authentication" in warning and "anyone on the network" in warning
+        assert "openrois-gateway auth add" in warning and SECURING_GUIDE in warning
+    else:
+        assert warnings == []
+        assert "Authentication is off" in caplog.text
+
+
+async def test_an_auth_file_is_logged_by_its_counts_without_tokens(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    auth = tmp_path / "auth.yaml"
+    assert auth_cli.main(["add", "app", "--file", str(auth)]) == 0
+    assert auth_cli.main(["add", "robot", "--adapter", "--file", str(auth)]) == 0
+    with caplog.at_level(logging.INFO, logger="openrois.gateway"):
+        gateway = Gateway(GatewayConfig(host="0.0.0.0", port=0, auth_file=auth))
+        await gateway.start()
+        await gateway.stop()
+    assert "Authentication on: 1 client, 1 adapter" in caplog.text
+    assert "Authentication is off" not in caplog.text
 
 
 async def wait_until(condition: Callable[[], bool], timeout: float = 2.0) -> None:
@@ -100,3 +126,24 @@ async def test_run_serves_until_the_stop_event_is_set() -> None:
         await asyncio.wait_for(task, timeout=2.0)
         await asyncio.wait_for(client.wait_closed(), timeout=2.0)
         assert client.close_code == 1001
+
+
+async def test_allowing_every_origin_logs_a_warning(caplog: pytest.LogCaptureFixture) -> None:
+    gateway = Gateway(GatewayConfig(port=0, allowed_origins=["*"]))
+    await gateway.start()
+    await gateway.stop()
+    assert "Allowed origins include *" in caplog.text
+
+
+async def test_the_gateway_refuses_a_page_of_another_origin() -> None:
+    gateway = Gateway(GatewayConfig(port=0))
+    await gateway.start()
+    try:
+        url = f"ws://127.0.0.1:{gateway.port}"
+        ok = await connect(url, additional_headers={"Origin": "http://localhost:8080"})
+        await ok.close()
+        with pytest.raises(InvalidStatus) as caught:
+            await connect(url, additional_headers={"Origin": "https://evil.example"})
+        assert caught.value.response.status_code == 403
+    finally:
+        await gateway.stop()

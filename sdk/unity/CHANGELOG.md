@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `RoISClient.ConnectAsync(url, token: ...)` sends a bearer token to a gateway that authenticates (OpenRoIS extension), in the `Authorization` header of the WebSocket upgrade. Without `token`, it takes the `OPENROIS_TOKEN` environment variable (`RoISClient.TokenVariable`). A gateway that refuses the token answers HTTP 401, raised as `RoISConnectionException`. A token with a character a header cannot carry is refused with `ArgumentException` before connecting, and no message quotes the token.
+
+### Changed
+
+- **Breaking:** `WebSocketTransport.ConnectAsync(url, token, cancellationToken)` takes the token before the cancellation token. A caller that passes a `CancellationToken` by position names it: `cancellationToken: ct`.
+- The package version is 0.2.0, in step with OpenRoIS 0.2.0.
+
 ## [0.1.0] - 2026-11-10
 
 ### Changed

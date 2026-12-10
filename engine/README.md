@@ -126,7 +126,7 @@ async def main() -> None:
     engine = Engine("gateway")
     server = WsServer(engine)
     await engine.start()
-    # Loopback only by default: the server does not authenticate its peers.
+    # Loopback only: without an authenticator the server accepts every peer.
     await server.start("127.0.0.1", 8765)
     try:
         await asyncio.Event().wait()

@@ -8,10 +8,13 @@ import type { Parameter } from "@openrois/interfaces";
 
 const q = (text: string) => JSON.stringify(text);
 
-export function connectSnippet(url: string): string {
+/** The connect call. With a token, it names the option, never the token itself. */
+export function connectSnippet(url: string, withToken = false): string {
+  const options = withToken ? ", { token }" : "";
+  const note = withToken ? "// In Node.js, token defaults to the OPENROIS_TOKEN environment variable.\n" : "";
   return `import { RoISClient, componentRef } from "@openrois/sdk";
 
-const client = await RoISClient.connect(${q(url)});
+${note}const client = await RoISClient.connect(${q(url)}${options});
 const { profile, component_profiles } = await client.getProfile();`;
 }
 
