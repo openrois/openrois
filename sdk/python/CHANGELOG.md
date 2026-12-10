@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Added
 
 - `RoISClient.connect(url, token=...)` sends a bearer token to a gateway that authenticates (OpenRoIS extension), in the `Authorization` header of the WebSocket upgrade. Without `token`, it takes the `OPENROIS_TOKEN` environment variable. A gateway that refuses the token answers HTTP 401, which `connect` raises as `RoISConnectionError`.
@@ -43,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The errors `TransportError`, `RoISConnectionError`, `RequestTimeoutError` and `RpcError`. `RoISConnectionError` is also a builtin `ConnectionError`, and `RequestTimeoutError` is also a builtin `TimeoutError`.
 - Type information for every public name (`py.typed`).
 
-[unreleased]: https://github.com/openrois/openrois/compare/sdk-python-v0.1.0...HEAD
+[unreleased]: https://github.com/openrois/openrois/compare/sdk-python-v0.2.0...HEAD
+[0.2.0]: https://github.com/openrois/openrois/releases/tag/sdk-python-v0.2.0
 [0.1.0]: https://github.com/openrois/openrois/releases/tag/sdk-python-v0.1.0
 [0.1.0a1]: https://github.com/openrois/openrois/releases/tag/sdk-python-v0.1.0-alpha.1
