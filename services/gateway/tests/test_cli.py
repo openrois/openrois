@@ -67,3 +67,17 @@ async def _listening_port(stderr: asyncio.StreamReader) -> int:
         match = pattern.search(line)
         if match:
             return int(match.group(1))
+
+
+def test_a_host_beyond_loopback_without_auth_exits_with_2(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["--host", "0.0.0.0", "--port", "0"]) == 2
+    err = capsys.readouterr().err
+    assert "needs an auth file" in err and "--insecure" in err
+
+
+def test_the_help_names_the_auth_command(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    assert "openrois-gateway auth add" in capsys.readouterr().out

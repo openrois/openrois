@@ -16,11 +16,17 @@ services:
       context: .
       dockerfile: services/gateway/Dockerfile
     ports:
-      # Loopback only: the gateway does not authenticate its peers.
+      # Loopback only: this stack runs the gateway without authentication.
       - "127.0.0.1:8765:8765"
     environment:
       OPENROIS_GATEWAY_ENGINE_ID: gateway
       OPENROIS_GATEWAY_LOG_LEVEL: info
+      # Inside the container the gateway listens on every interface, which it refuses
+      # to do without an auth file unless told it is insecure. This stack is a local
+      # demo: its port is published on 127.0.0.1 only. For anything else, mount an auth
+      # file made with "openrois-gateway auth add" and set OPENROIS_GATEWAY_AUTH_FILE
+      # instead, and give the adapter its token in OPENROIS_ADAPTER_GATEWAY_TOKEN.
+      OPENROIS_GATEWAY_INSECURE: "true"
 
   mock-adapter:
     build:

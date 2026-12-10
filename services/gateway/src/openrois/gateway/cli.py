@@ -26,7 +26,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns 0 after a graceful stop, 1 when the gateway cannot start (for
     example because the port is taken), and 2 for an invalid configuration.
     """
-    args = build_parser().parse_args(sys.argv[1:] if argv is None else list(argv))
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["auth"]:
+        from openrois.gateway import auth_cli
+
+        return auth_cli.main(argv[1:])
+    args = build_parser().parse_args(argv)
     if args.version:
         print(f"openrois-gateway {package_version()}")
         return EXIT_OK

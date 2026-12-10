@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import AsyncIterator, Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
 from openrois.engine import Engine, WsClient
 from websockets.asyncio.client import ClientConnection, connect
 
-from openrois.gateway import Gateway, GatewayConfig
+from openrois.gateway import Gateway, GatewayConfig, auth_cli
 
 
 @pytest.mark.parametrize(
@@ -21,10 +23,24 @@ from openrois.gateway import Gateway, GatewayConfig
 async def test_a_bind_beyond_loopback_logs_a_warning(
     host: str, warned: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
-    gateway = Gateway(GatewayConfig(host=host, port=0))
+    gateway = Gateway(GatewayConfig(host=host, port=0, insecure=warned))
     await gateway.start()
     await gateway.stop()
     assert ("no authentication" in caplog.text) is warned
+
+
+async def test_an_auth_file_is_logged_by_its_counts_without_tokens(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    auth = tmp_path / "auth.yaml"
+    assert auth_cli.main(["add", "app", "--file", str(auth)]) == 0
+    assert auth_cli.main(["add", "robot", "--adapter", "--file", str(auth)]) == 0
+    with caplog.at_level(logging.INFO, logger="openrois.gateway"):
+        gateway = Gateway(GatewayConfig(host="0.0.0.0", port=0, auth_file=auth))
+        await gateway.start()
+        await gateway.stop()
+    assert "Authentication on: 1 client, 1 adapter" in caplog.text
+    assert "Authentication is off" not in caplog.text
 
 
 async def wait_until(condition: Callable[[], bool], timeout: float = 2.0) -> None:

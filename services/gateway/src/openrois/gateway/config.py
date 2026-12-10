@@ -15,17 +15,23 @@ The YAML file is a flat mapping with the field names of :class:`GatewayConfig`::
     engine_id: gateway
     log_level: info
     child_timeout: 10
+    auth_file: auth.yaml   # see openrois.engine.auth.AuthFile
+    insecure: false        # true lets a host beyond loopback run without auth_file
+
+A host beyond loopback needs ``auth_file``, or ``insecure`` to accept every peer
+unauthenticated, so a gateway never reaches the network open by accident.
 """
 
 from __future__ import annotations
 
 import argparse
+import ipaddress
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from openrois.engine.config import LOG_LEVELS, ConfigError, LogLevel, check_engine_id
 from openrois.engine.config import load_config as _load_config
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 __all__ = [
     "ENV_CONFIG",
@@ -34,6 +40,7 @@ __all__ = [
     "GatewayConfig",
     "LogLevel",
     "build_parser",
+    "is_loopback",
     "load_config",
     "parse_config",
 ]
@@ -45,6 +52,16 @@ ENV_PREFIX = "OPENROIS_GATEWAY_"
 ENV_CONFIG = f"{ENV_PREFIX}CONFIG"
 
 
+def is_loopback(host: str) -> bool:
+    """Whether an address to bind reaches only this machine."""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 class GatewayConfig(BaseModel):
     """Settings of one gateway process."""
 
@@ -54,8 +71,8 @@ class GatewayConfig(BaseModel):
         default="127.0.0.1",
         min_length=1,
         description=(
-            "Interface to bind. Loopback by default, because the gateway does not "
-            "authenticate its peers. Use 0.0.0.0 to accept connections from other hosts."
+            "Interface to bind. Loopback by default. Use 0.0.0.0 to accept connections "
+            "from other hosts, which needs auth_file, or insecure."
         ),
     )
     port: int = Field(default=8765, ge=0, le=65535, description="TCP port. 0 picks a free port.")
@@ -71,10 +88,38 @@ class GatewayConfig(BaseModel):
         description="Seconds to wait for a child engine's reply to a forwarded request.",
     )
 
+    auth_file: Path | None = Field(
+        default=None,
+        description=(
+            "YAML file of the identities that may connect, and what each may see and "
+            "bind (OpenRoIS extension). Without it, the gateway accepts every peer, "
+            "which a host beyond loopback allows only with insecure."
+        ),
+    )
+    insecure: bool = Field(
+        default=False,
+        description=(
+            "Let a host beyond loopback run without auth_file, accepting every peer "
+            "with every permission. For a network you trust, such as a lab or a "
+            "container network."
+        ),
+    )
+
     @field_validator("engine_id")
     @classmethod
     def _engine_id_is_a_ref_part(cls, value: str) -> str:
         return check_engine_id(value)
+
+    @model_validator(mode="after")
+    def _beyond_loopback_needs_auth(self) -> GatewayConfig:
+        if self.auth_file is None and not self.insecure and not is_loopback(self.host):
+            raise ValueError(
+                f"host {self.host} reaches beyond this machine, so the gateway needs an "
+                "auth file (auth_file, --auth-file; create one with "
+                "'openrois-gateway auth add'), or insecure (insecure, --insecure) to "
+                "accept every peer without authentication"
+            )
+        return self
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -91,6 +136,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="openrois-gateway",
         description="Run an OpenRoIS gateway: the main RoIS HRI Engine on a WebSocket port.",
+        epilog=(
+            "To create the auth file, run 'openrois-gateway auth add NAME' for each client "
+            "or adapter, and 'openrois-gateway auth list' to show them. See "
+            "'openrois-gateway auth --help'."
+        ),
     )
     parser.add_argument("--config", type=Path, help=f"YAML file with settings ({ENV_CONFIG})")
     parser.add_argument("--host", help=f"interface to bind ({ENV_PREFIX}HOST, default 127.0.0.1)")
@@ -110,6 +160,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--child-timeout",
         type=float,
         help=f"seconds to wait for a child engine ({ENV_PREFIX}CHILD_TIMEOUT, default 10)",
+    )
+    parser.add_argument(
+        "--auth-file", type=Path, help=f"identities and allow lists ({ENV_PREFIX}AUTH_FILE)"
+    )
+    parser.add_argument(
+        "--insecure",
+        action="store_const",
+        const=True,
+        help=(
+            "let a host beyond loopback run without an auth file, accepting every peer "
+            f"({ENV_PREFIX}INSECURE)"
+        ),
     )
     parser.add_argument("--version", action="store_true", help="print the version and exit")
     return parser

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import logging
 import signal
 
 from openrois.engine import Engine, WsServer
+from openrois.engine.auth import AuthFile
 
-from openrois.gateway.config import GatewayConfig
+from openrois.gateway.config import GatewayConfig, is_loopback
 
 logger = logging.getLogger(__name__)
 
@@ -17,14 +17,16 @@ logger = logging.getLogger(__name__)
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 
 
-def is_loopback(host: str) -> bool:
-    """Whether an address to bind reaches only this machine."""
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
+def describe(auth: AuthFile) -> str:
+    """What an auth file admits, for the log: ``2 clients, 1 adapter, trusted header``."""
+
+    def count(n: int, noun: str) -> str:
+        return f"{n} {noun}" + ("" if n == 1 else "s")
+
+    parts = [count(len(auth.clients), "client"), count(len(auth.adapters), "adapter")]
+    if auth.trusted_header is not None:
+        parts.append("trusted header")
+    return ", ".join(parts)
 
 
 class Gateway:
@@ -38,7 +40,11 @@ class Gateway:
     def __init__(self, config: GatewayConfig) -> None:
         self.config = config
         self.engine = Engine(config.engine_id)
-        self.server = WsServer(self.engine, child_timeout=config.child_timeout)
+        self.auth = AuthFile.load(config.auth_file) if config.auth_file else None
+        authenticator = self.auth.authenticator() if self.auth else None
+        self.server = WsServer(
+            self.engine, child_timeout=config.child_timeout, authenticator=authenticator
+        )
 
     @property
     def port(self) -> int:
@@ -49,11 +55,16 @@ class Gateway:
         """Start listening. Returns once the gateway accepts connections."""
         await self.engine.start()
         await self.server.start(self.config.host, self.config.port)
+        if self.auth is not None:
+            logger.info("Authentication on: %s", describe(self.auth))
+        else:
+            logger.warning("Authentication is off: every peer may see and command everything.")
         if not is_loopback(self.config.host):
             logger.warning(
-                "Listening on %s, beyond this machine, with no TLS and no authentication. "
-                "Use a network you trust.",
+                "Listening on %s, beyond this machine, with no TLS%s. Put a reverse proxy "
+                "that terminates TLS in front of it, or use a network you trust.",
                 self.config.host,
+                "" if self.server.authenticates else " and no authentication",
             )
 
     async def stop(self) -> None:
