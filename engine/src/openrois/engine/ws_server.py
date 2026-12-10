@@ -28,7 +28,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from functools import partial
 from http import HTTPStatus
 from typing import Any
@@ -44,6 +44,7 @@ from openrois.engine.auth import (
     Authenticator,
     Identity,
     Request,
+    origin_allowed,
     redact_credentials_in_logs,
 )
 from openrois.engine.child import ChildEngine
@@ -68,6 +69,7 @@ class WsServer:
         *,
         child_timeout: float = 10.0,
         authenticator: Authenticator | None = None,
+        allowed_origins: Sequence[str] | None = None,
     ) -> None:
         """Initialize the WsServer.
 
@@ -77,11 +79,18 @@ class WsServer:
                 including the discovery of its profile, before giving up.
             authenticator: Checks every upgrade request. None accepts every peer with
                 every permission, as RoIS 2.0 does.
+            allowed_origins: The origins whose pages may connect, as patterns for
+                :func:`~openrois.engine.auth.origin_allowed`. A browser sends the
+                Origin of the page that opens a WebSocket, and applies no same-origin
+                rule to it, so without this check any web page could drive the server
+                through a browser on the same network. A request without an Origin,
+                from a program rather than a page, passes. None checks nothing.
         """
         redact_credentials_in_logs()
         self._engine = engine
         self._child_timeout = child_timeout
         self._authenticator = authenticator
+        self._allowed_origins = None if allowed_origins is None else tuple(allowed_origins)
         # The identity of each connection, from the upgrade until its handler starts. A
         # handshake that fails after authentication never reaches the handler, so
         # _check_response drops its entry.
@@ -138,11 +147,19 @@ class WsServer:
     def _check_request(
         self, connection: ServerConnection, request: HttpRequest
     ) -> Response | None:
-        """Authenticate an upgrade request, or answer it with 401 or 403."""
+        """Check the origin of an upgrade request and authenticate it, or answer 401 or 403."""
+        remote = connection.remote_address
+        origin = request.headers.get("Origin")
+        if (
+            origin is not None
+            and self._allowed_origins is not None
+            and not origin_allowed(origin, self._allowed_origins)
+        ):
+            logger.warning("Refused a connection from origin %r at %s", origin[:200], remote)
+            return connection.respond(HTTPStatus.FORBIDDEN, "Origin not allowed.\n")
         if self._authenticator is None:
             return None
         url = urlsplit(request.path)
-        remote = connection.remote_address
         identity = self._authenticator.authenticate(
             Request(
                 path=url.path,

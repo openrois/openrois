@@ -171,6 +171,30 @@ robots.example.org {
 Clients and adapters then connect to `wss://robots.example.org`, with the tokens of
 [section 2](#2-the-auth-file).
 
+### Allowed Origins
+
+A browser sends the `Origin` of the page that opens a WebSocket, but applies no
+same-origin rule to it. So the gateway checks it itself, before authentication, on every
+path: an upgrade whose `Origin` is not on its list gets HTTP 403. By default the list
+holds the pages of the gateway's own machine, `http://localhost:*`, `http://127.0.0.1:*`
+and `http://[::1]:*` and their `https` forms, on any port, which covers the OpenRoIS
+Inspector of `docker compose` and of its dev server. Programs and adapters send no
+`Origin`, and always pass.
+
+Behind a proxy, browsers open pages on its public name, so add that origin, and every
+other page that connects, such as an Inspector you host elsewhere. A list you give
+replaces the default, so keep the local ones if you still use them:
+
+```bash
+openrois-gateway --auth-file auth.yaml \
+    --allowed-origin https://robots.example.org \
+    --allowed-origin 'http://localhost:*'
+```
+
+The same list goes in `allowed_origins` of the YAML file, or in
+`OPENROIS_GATEWAY_ALLOWED_ORIGINS`, separated by commas. `*` turns the check off, and the
+gateway warns about it at startup.
+
 ### Single Sign-On With a Trusted Header
 
 Instead of handing out tokens to people, let the proxy sign users in with your identity
@@ -259,6 +283,8 @@ web application needs no token at all.
 ## Checklist
 
 - [ ] The gateway listens on `127.0.0.1`, or on a network only the proxy reaches.
+- [ ] Its allowed origins name the public origin of every page that connects, and no
+      `*`.
 - [ ] It runs with `--auth-file`, and logs `Authentication on: ...` at startup.
 - [ ] A reverse proxy terminates TLS for every connection that leaves the machine.
 - [ ] No access log records query strings, where browsers carry their tokens.

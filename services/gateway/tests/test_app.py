@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from openrois.engine import Engine, WsClient
 from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import InvalidStatus
 
 from openrois.gateway import Gateway, GatewayConfig, auth_cli
 from openrois.gateway.app import SECURING_GUIDE
@@ -125,3 +126,24 @@ async def test_run_serves_until_the_stop_event_is_set() -> None:
         await asyncio.wait_for(task, timeout=2.0)
         await asyncio.wait_for(client.wait_closed(), timeout=2.0)
         assert client.close_code == 1001
+
+
+async def test_allowing_every_origin_logs_a_warning(caplog: pytest.LogCaptureFixture) -> None:
+    gateway = Gateway(GatewayConfig(port=0, allowed_origins=["*"]))
+    await gateway.start()
+    await gateway.stop()
+    assert "Allowed origins include *" in caplog.text
+
+
+async def test_the_gateway_refuses_a_page_of_another_origin() -> None:
+    gateway = Gateway(GatewayConfig(port=0))
+    await gateway.start()
+    try:
+        url = f"ws://127.0.0.1:{gateway.port}"
+        ok = await connect(url, additional_headers={"Origin": "http://localhost:8080"})
+        await ok.close()
+        with pytest.raises(InvalidStatus) as caught:
+            await connect(url, additional_headers={"Origin": "https://evil.example"})
+        assert caught.value.response.status_code == 403
+    finally:
+        await gateway.stop()

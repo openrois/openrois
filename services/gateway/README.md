@@ -139,6 +139,7 @@ command-line flags.
 | Log level: `debug`, `info`, `warning`, `error` | `--log-level` | `OPENROIS_GATEWAY_LOG_LEVEL` | `info` |
 | Seconds to wait for a child engine's reply | `--child-timeout` | `OPENROIS_GATEWAY_CHILD_TIMEOUT` | `10` |
 | Auth file of identities and allow lists | `--auth-file` | `OPENROIS_GATEWAY_AUTH_FILE` | None |
+| Origins of the web pages that may connect, repeatable | `--allowed-origin` | `OPENROIS_GATEWAY_ALLOWED_ORIGINS`, comma-separated | `http://localhost:*`, `http://127.0.0.1:*`, `http://[::1]:*` and their `https` forms |
 | YAML file with settings | `--config` | `OPENROIS_GATEWAY_CONFIG` | None |
 
 The YAML file is a flat mapping with the setting names below. A key it does not know is an
@@ -151,7 +152,17 @@ engine_id: gateway
 log_level: info
 child_timeout: 10
 auth_file: auth.yaml   # optional
+allowed_origins:       # optional, replaces the default
+  - https://robots.example.org
+  - http://localhost:*
 ```
+
+A browser applies no same-origin rule to WebSockets, so the gateway refuses an upgrade
+whose `Origin` is not in `allowed_origins`, with HTTP 403, before authentication. Programs
+and adapters send no `Origin` and always pass. An origin ending in `:*` allows any port, and
+`*` allows every page, with a warning at startup. Behind a reverse proxy, add its public
+origin, as [securing a gateway](https://github.com/openrois/openrois/blob/dev/docs/securing-a-gateway.md#allowed-origins)
+shows.
 
 | Exit code | Meaning |
 |-----------|---------|

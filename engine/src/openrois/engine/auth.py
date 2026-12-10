@@ -34,6 +34,8 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 __all__ = [
+    "LOCAL_ORIGINS",
+    "origin_allowed",
     "REDACTED",
     "RedactCredentials",
     "redact_credentials_in_logs",
@@ -314,6 +316,39 @@ class AnyOf:
             if identity is not None:
                 return identity
         return None
+
+
+# -- Origins -----------------------------------------------------------------------------
+
+#: The origins of pages served from this machine, on any port: the OpenRoIS Inspector of
+#: docker compose and of its dev server, and service applications in development.
+LOCAL_ORIGINS = tuple(
+    f"{scheme}://{host}:*"
+    for scheme in ("http", "https")
+    for host in ("localhost", "127.0.0.1", "[::1]")
+)
+
+
+def origin_allowed(origin: str, patterns: Sequence[str]) -> bool:
+    """Whether the Origin of a browser's WebSocket upgrade is one the patterns allow.
+
+    A pattern is an origin, such as ``https://robots.example.org``, compared without
+    regard to case; an origin ending in ``:*``, which allows that origin on any port and
+    without one; or ``*``, which allows every origin. The origin ``null``, which a
+    sandboxed page or a file sends, matches only ``*``.
+    """
+    origin = origin.strip().lower()
+    for pattern in patterns:
+        pattern = pattern.strip().lower()
+        if pattern == "*":
+            return True
+        if pattern.endswith(":*"):
+            base = pattern[:-2]
+            if origin == base or re.fullmatch(re.escape(base) + r":\d{1,5}", origin):
+                return True
+        elif origin == pattern:
+            return True
+    return False
 
 
 # -- Logs --------------------------------------------------------------------------------

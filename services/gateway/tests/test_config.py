@@ -98,3 +98,32 @@ def test_a_file_that_is_not_yaml_is_an_error(tmp_path: Path) -> None:
 def test_a_host_beyond_loopback_needs_no_auth_file() -> None:
     config = parse_config(["--host", "0.0.0.0"], {})
     assert (config.host, config.auth_file) == ("0.0.0.0", None)
+
+
+ROBOTS = "https://robots.example.org"
+
+
+def test_the_allowed_origins_default_to_the_pages_of_this_machine() -> None:
+    origins = parse_config([], {}).allowed_origins
+    assert "http://localhost:*" in origins and "https://[::1]:*" in origins
+
+
+@pytest.mark.parametrize(
+    ("argv", "environ"),
+    [
+        (["--allowed-origin", ROBOTS, "--allowed-origin", "http://localhost:*"], {}),
+        ([], {"OPENROIS_GATEWAY_ALLOWED_ORIGINS": f"{ROBOTS}, http://localhost:*"}),
+    ],
+)
+def test_the_allowed_origins_come_from_flags_or_the_environment(
+    argv: list[str], environ: dict[str, str]
+) -> None:
+    config = parse_config(argv, environ)
+    assert config.allowed_origins == ["https://robots.example.org", "http://localhost:*"]
+
+
+def test_the_allowed_origins_in_the_file(tmp_path: Path) -> None:
+    config_file = write(tmp_path / "gateway.yaml", "allowed_origins: [https://robots.example.org]\n")
+    assert parse_config(["--config", str(config_file)], {}).allowed_origins == [
+        "https://robots.example.org"
+    ]

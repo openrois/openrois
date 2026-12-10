@@ -34,6 +34,11 @@ to a deployment behind a reverse proxy.
   allow lists name by it.
 - **No token in the logs.** The gateway, adapters and the Python SDK show the `token`
   query parameter and the `Authorization` header as `REDACTED`, also at debug level.
+- **Allowed origins.** A browser applies no same-origin rule to WebSockets, so without a
+  check any web page, or a DNS rebinding attack, could drive a gateway through the
+  browser of someone on its network. The gateway refuses a WebSocket upgrade whose
+  `Origin` is not on its list, by default the pages of its own machine, with or without
+  an auth file. Programs, which send no `Origin`, are not affected.
 - **Optional, and off by default.** Without an auth file the gateway accepts every peer
   with every permission, as RoIS 2.0 does, and binds loopback, so a first run needs no
   token. Bound beyond loopback without an auth file, it logs a warning that anyone on the
@@ -61,6 +66,8 @@ What it does not do yet:
 - **The MCP server's HTTP mode.** `openrois-mcp` over streamable HTTP has no
   authentication of its own: whoever reaches its port acts with the gateway token the
   server holds. It listens on loopback by default. Keep it there, or use stdio.
+- **No origin check in the MCP server.** Its HTTP mode checks neither the `Origin` of a
+  request nor any credential, so a web page a local browser opens could reach it.
 - **The auth file is the simple method.** It suits labs and small deployments on a
   network you control. For anything public-facing, let a reverse proxy sign users in and
   pass a trusted header, as the guide shows.

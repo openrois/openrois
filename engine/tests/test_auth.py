@@ -502,3 +502,53 @@ def test_the_filter_redacts_a_percent_escaped_token_name() -> None:
                                "< GET /?%74oken=ort_secret HTTP/1.1", None, None)
     RedactCredentials().filter(record)
     assert "ort_secret" not in record.getMessage()
+
+
+@pytest.mark.parametrize("authenticated", [False, True])
+async def test_the_origin_of_a_browser_page_is_checked_before_anything_else(
+    authenticated: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    from openrois.engine.auth import LOCAL_ORIGINS
+
+    engine = Engine("gateway")
+    server = WsServer(
+        engine,
+        authenticator=AuthFile.model_validate(AUTH).authenticator() if authenticated else None,
+        allowed_origins=[*LOCAL_ORIGINS, "https://robots.example.org"],
+    )
+    await engine.start()
+    await server.start("127.0.0.1", 0)
+    url = f"ws://127.0.0.1:{server.port}"
+    headers = {"Authorization": f"Bearer {OPERATOR}"} if authenticated else {}
+    try:
+        for origin in (None, "http://localhost:5179", "https://robots.example.org"):
+            extra = {} if origin is None else {"Origin": origin}
+            connection = await connect(url, additional_headers={**headers, **extra})
+            await connection.close()
+        with caplog.at_level(logging.WARNING, logger="openrois.engine.ws_server"):
+            for origin, path in [("https://evil.example", "/"), ("null", "/"),
+                                 ("http://localhost.evil.example", "/"),
+                                 ("https://evil.example", "/adapter")]:
+                with pytest.raises(InvalidStatus) as caught:
+                    await connect(url + path, additional_headers={**headers, "Origin": origin})
+                assert caught.value.response.status_code == 403
+                assert b"Origin not allowed" in caught.value.response.body
+        assert "origin 'https://evil.example'" in caplog.text
+        assert OPERATOR not in caplog.text
+    finally:
+        await server.stop()
+        await engine.stop()
+
+
+def test_origin_patterns() -> None:
+    from openrois.engine.auth import LOCAL_ORIGINS, origin_allowed
+
+    for origin in ("http://localhost", "http://localhost:8080", "HTTP://LOCALHOST:5179",
+                   "https://127.0.0.1:443", "http://[::1]:8080"):
+        assert origin_allowed(origin, LOCAL_ORIGINS), origin
+    for origin in ("null", "http://localhost.evil.example", "http://localhost:80.evil.example",
+                   "https://evil.example", "file://"):
+        assert not origin_allowed(origin, LOCAL_ORIGINS), origin
+    assert origin_allowed("null", ["*"])
+    assert origin_allowed("https://robots.example.org", ["https://robots.example.org"])
+    assert not origin_allowed("https://robots.example.org:8443", ["https://robots.example.org"])

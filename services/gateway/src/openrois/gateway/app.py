@@ -46,7 +46,10 @@ class Gateway:
         self.auth = AuthFile.load(config.auth_file) if config.auth_file else None
         authenticator = self.auth.authenticator() if self.auth else None
         self.server = WsServer(
-            self.engine, child_timeout=config.child_timeout, authenticator=authenticator
+            self.engine,
+            child_timeout=config.child_timeout,
+            authenticator=authenticator,
+            allowed_origins=config.allowed_origins,
         )
 
     @property
@@ -59,6 +62,12 @@ class Gateway:
         await self.engine.start()
         await self.server.start(self.config.host, self.config.port)
         beyond = not is_loopback(self.config.host)
+        if "*" in self.config.allowed_origins:
+            logger.warning(
+                "Allowed origins include *: any web page a browser on this network opens "
+                "can connect to this gateway through that browser. See %s",
+                SECURING_GUIDE,
+            )
         if self.auth is not None:
             logger.info("Authentication on: %s", describe(self.auth))
             if beyond:

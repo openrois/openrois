@@ -16,6 +16,9 @@ The YAML file is a flat mapping with the field names of :class:`GatewayConfig`::
     log_level: info
     child_timeout: 10
     auth_file: auth.yaml   # optional, see openrois.engine.auth.AuthFile
+    allowed_origins:       # the pages that may connect; by default those of this machine
+      - http://localhost:*
+      - https://robots.example.org
 
 Authentication is optional and off by default: without ``auth_file`` the gateway accepts
 every peer, as RoIS 2.0 does, and logs a warning when it listens beyond loopback.
@@ -28,6 +31,7 @@ import ipaddress
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from openrois.engine.auth import LOCAL_ORIGINS
 from openrois.engine.config import LOG_LEVELS, ConfigError, LogLevel, check_engine_id
 from openrois.engine.config import load_config as _load_config
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -94,6 +98,23 @@ class GatewayConfig(BaseModel):
             "bind (OpenRoIS extension). Without it, the gateway accepts every peer."
         ),
     )
+    allowed_origins: list[str] = Field(
+        default_factory=lambda: list(LOCAL_ORIGINS),
+        min_length=1,
+        description=(
+            "Origins of the web pages that may connect, such as https://robots.example.org. "
+            "An origin ending in :* allows any port, and * allows every page. A program, "
+            "which sends no Origin, always passes. By default, the pages of this machine."
+        ),
+    )
+
+    @field_validator("allowed_origins", mode="before")
+    @classmethod
+    def _split_origins(cls, value: object) -> object:
+        # The environment gives one string, with the origins separated by commas.
+        if isinstance(value, str):
+            return [part.strip() for part in value.split(",") if part.strip()]
+        return value
 
     @field_validator("engine_id")
     @classmethod
@@ -144,6 +165,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--auth-file",
         type=Path,
         help=f"identities and allow lists; without it, no authentication ({ENV_PREFIX}AUTH_FILE)",
+    )
+    parser.add_argument(
+        "--allowed-origin",
+        dest="allowed_origins",
+        action="append",
+        metavar="ORIGIN",
+        help=(
+            "origin of a web page that may connect, repeatable, :* for any port, * for all "
+            f"({ENV_PREFIX}ALLOWED_ORIGINS, comma-separated; default: this machine's pages)"
+        ),
     )
     parser.add_argument("--version", action="store_true", help="print the version and exit")
     return parser
