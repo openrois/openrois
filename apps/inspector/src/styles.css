@@ -238,11 +238,29 @@ h3 {
   min-width: 0;
 }
 
+/* The gateway URL gives way first when the header runs out of room. */
+.connect {
+  min-width: 0;
+}
+
+.connect > .hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connect > .pill,
+.connect > .btn {
+  flex-shrink: 0;
+}
+
 .header-end {
   margin-left: auto;
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-shrink: 0;
 }
 
 /* ── Controls ───────────────────────────────────────────── */
