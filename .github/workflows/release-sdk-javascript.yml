@@ -154,7 +154,9 @@ jobs:
     # the sources, so a fault only in the build stops the release. Nothing here builds it.
     name: The list on frozen.txt, Node.js ${{ matrix.node-version }}
     needs: test
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to Ubuntu 26.04, which the pinned Playwright cannot
+    # install a browser on. Go back to ubuntu-latest once Playwright supports it.
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         node-version: ["22", "24"]
