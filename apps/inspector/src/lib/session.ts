@@ -120,7 +120,9 @@ const URL_KEY = "openrois-inspector-url";
 /** The gateway URL this browser connected to last, if storage allows. */
 export function lastUrl(): string | null {
   try {
-    return localStorage.getItem(URL_KEY);
+    const stored = localStorage.getItem(URL_KEY);
+    // An earlier version could store a URL with its token, which is never shown again.
+    return stored === null ? null : splitToken(stored).url;
   } catch {
     return null;
   }
@@ -133,6 +135,35 @@ export function lastUrl(): string | null {
  */
 export function mayNeedToken(state: SessionState): boolean {
   return (state.status === "error" || state.status === "closed") && !state.withToken;
+}
+
+/**
+ * A gateway URL without its `token` query parameter, and the token it held, empty when
+ * it held none. A URL that does not parse comes back as it is.
+ */
+export function splitToken(url: string): { url: string; token: string } {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { url, token: "" };
+  }
+  if (!parsed.searchParams.has("token")) return { url, token: "" };
+  const token = parsed.searchParams.get("token") ?? "";
+  parsed.searchParams.delete("token");
+  return { url: parsed.toString(), token };
+}
+
+/** How to turn authentication on for a gateway, and put TLS in front of it. */
+export const SECURING_GUIDE =
+  "https://github.com/openrois/openrois/blob/dev/docs/securing-a-gateway.md";
+
+/**
+ * Whether the gateway accepted this session without a token. Then it most likely does not
+ * authenticate its peers, unless a reverse proxy signed the browser in.
+ */
+export function connectedWithoutToken(state: SessionState): boolean {
+  return state.status === "connected" && !state.withToken;
 }
 
 /** The message of anything a call threw. */
@@ -298,9 +329,14 @@ export class Session {
     const generation = ++this.generation;
     this.pending.clear();
     this.early.clear();
-    this.options = options;
-    const { token = "", ...timeouts } = options;
-    const withToken = token !== "" || /[?&]token=[^&#]/.test(url);
+    // A token in the URL moves to the token option, so the URL that the page shows and
+    // remembers never holds one. The field's token wins over the URL's.
+    const split = splitToken(url);
+    url = split.url;
+    const { token: given = "", ...timeouts } = options;
+    const token = given || split.token;
+    this.options = { ...options, token };
+    const withToken = token !== "";
     this.set({ ...INITIAL, url, status: "connecting", withToken, log: this.state.log });
     try {
       const client = await RoISClient.connect(url, {
@@ -320,7 +356,7 @@ export class Session {
       this.client = client;
       this.set({ status: "connected" });
       try {
-        // The URL as the user entered it. The SDK adds the token to its own copy only.
+        // The URL without its token. The SDK adds the token to its own copy only.
         localStorage.setItem(URL_KEY, url);
       } catch {
         // Without storage, the next visit starts from the default URL again.

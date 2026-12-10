@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RoISClient } from "@openrois/sdk";
 import mockProfile from "./mock-profile.json";
-import { Session, mayNeedToken } from "../lib/session";
+import { Session, connectedWithoutToken, lastUrl, mayNeedToken } from "../lib/session";
 import { connectSnippet } from "../lib/snippets";
 
 vi.mock("@openrois/sdk", async (importOriginal) => {
@@ -119,5 +119,45 @@ describe("a failed connect", () => {
     await session.connect("ws://gateway:8765", { token: TOKEN });
 
     expect(local.size + sessionItems.size).toBe(0);
+  });
+});
+
+describe("a token in the URL", () => {
+  it("moves to the token option, and the URL is shown and saved without it", async () => {
+    connect.mockResolvedValue(fakeClient());
+    const session = new Session();
+
+    await session.connect(`ws://gateway:8765/?a=1&token=${TOKEN}`);
+
+    expect(connect).toHaveBeenCalledWith("ws://gateway:8765/?a=1", expect.objectContaining({ token: TOKEN }));
+    const state = session.snapshot();
+    expect(state.status).toBe("connected");
+    expect(state.url).toBe("ws://gateway:8765/?a=1");
+    expect(state.withToken).toBe(true);
+    expect(JSON.stringify(state)).not.toContain(TOKEN);
+    expect([...local.values(), ...sessionItems.values()].join(" ")).not.toContain(TOKEN);
+  });
+
+  it("gives way to the token field", async () => {
+    connect.mockResolvedValue(fakeClient());
+    await new Session().connect("ws://gateway:8765/?token=from-url", { token: TOKEN });
+    expect(connect).toHaveBeenCalledWith("ws://gateway:8765/", expect.objectContaining({ token: TOKEN }));
+  });
+
+  it("is dropped from a URL an earlier version saved", () => {
+    local.set("openrois-inspector-url", `ws://gateway:8765/?token=${TOKEN}`);
+    expect(lastUrl()).toBe("ws://gateway:8765/");
+  });
+});
+
+describe("the No token note", () => {
+  it("shows for a session the gateway accepted without a token", async () => {
+    connect.mockResolvedValue(fakeClient());
+    const session = new Session();
+    await session.connect("ws://gateway:8765");
+    expect(connectedWithoutToken(session.snapshot())).toBe(true);
+
+    await session.connect("ws://gateway:8765", { token: TOKEN });
+    expect(connectedWithoutToken(session.snapshot())).toBe(false);
   });
 });

@@ -28,9 +28,15 @@ A gateway that authenticates (OpenRoIS extension) needs a bearer token. Enter it
 field of the connect screen. The SDK sends it as the `token` query parameter of the WebSocket
 URL, because a browser cannot set WebSocket headers, so use `wss://` beyond your own machine.
 The Inspector keeps the token in memory for the open page only: it never goes in storage, in the
-remembered gateway URL or in the page URL. A browser does not show why a WebSocket upgrade
-failed, so without a token a refused connection reads as an unreachable gateway, and the
-connect screen says the gateway may require one.
+remembered gateway URL or in the page URL. A `token` parameter in a gateway URL, or in the
+`?url=` of the page, moves to the token field and leaves the URL. A browser does not show why
+a WebSocket upgrade failed, so without a token a refused connection reads as an unreachable
+gateway, and the connect screen says the gateway may require one.
+
+A session the gateway accepted without a token shows a quiet **No token** note in the header,
+which links to [securing a gateway](https://github.com/openrois/openrois/blob/dev/docs/securing-a-gateway.md):
+that gateway most likely lets anyone who reaches it see and command its robots, unless a
+reverse proxy signed you in.
 
 ## What It Shows
 

@@ -25,11 +25,11 @@ const EXPLAINERS = [
 ];
 
 /** The first screen: where the gateway is, and what a service application does with it. */
-export function ConnectScreen({ defaultUrl }: { defaultUrl: string }) {
+export function ConnectScreen({ defaultUrl, defaultToken = "" }: { defaultUrl: string; defaultToken?: string }) {
   const [session, state] = useSession();
   const [url, setUrl] = useState(defaultUrl);
   // Kept in this component only, so it goes when the page does.
-  const [token, setToken] = useState("");
+  const [token, setToken] = useState(defaultToken);
   const [requestTimeout, setRequestTimeout] = useState("30000");
   const [connectTimeout, setConnectTimeout] = useState("10000");
   const busy = state.status === "connecting";

@@ -389,6 +389,19 @@ a.btn {
 .pill.idle { color: var(--ori-idle); background: var(--ori-idle-soft); }
 .pill.run { color: var(--ori-run); background: var(--ori-run-soft); }
 
+/* A quiet note, such as a session the gateway accepted without a token. */
+.pill-notice {
+  color: var(--ori-warn);
+  background: transparent;
+  border-color: currentColor;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.pill-notice:hover {
+  background: var(--ori-warn-soft);
+}
+
 .pill.run::before {
   animation: pulse 1.2s ease-in-out infinite;
 }
