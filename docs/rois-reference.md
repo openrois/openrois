@@ -939,6 +939,37 @@ What a client of a gateway can rely on, beyond the methods themselves.
   again when `rois.system.profile_changed` shows the component is back. Ids start again
   after a child engine restarts.
 
+### 17.12 Authentication and Allow Lists
+
+RoIS 2.0 defines no access control: `connect` takes no parameters and assumes a trusted
+network. OpenRoIS adds authentication and authorization as an extension that sits
+**outside the RoIS messages**, so no method, field or return code changes, and a
+gateway without an auth file behaves exactly as before.
+
+- **When.** A gateway with an auth file checks every WebSocket upgrade, before any RoIS
+  message. A request without a valid identity gets HTTP 401. An identity on the wrong
+  path, a client on `/adapter` or an adapter elsewhere, gets HTTP 403.
+- **Credentials.** A bearer token in the `Authorization` header of the upgrade, or in
+  the `token` query parameter, for browsers, which cannot set WebSocket headers. The
+  gateway stores only the SHA-256 of each token. A gateway behind a reverse proxy that
+  signs users in can instead trust a user name header, from listed proxy addresses only.
+- **Allow lists.** Each client identity lists the component refs it may **see** and the
+  refs it may **bind**, as shell-style patterns on the whole ref, such as `kachaka/*`.
+  Binding needs seeing. Seeing covers `search`, `get_profile`, `query` and `subscribe`.
+  The Command interface needs a bind (§17.8), so it follows from the bind list.
+- **Answers.** A component a session may not see answers like a component that does not
+  exist: `search` and `get_profile` leave it out, an operation on its ref answers
+  `UNSUPPORTED`, and `get_command_result`, `get_event_detail` and `get_error_detail` on
+  its ids answer `BAD_PARAMETER`. So a client cannot learn that a hidden component
+  exists. A component it may see but not bind answers `bind` with `ERROR`, and
+  `bind_any` answers `ERROR` when it selects only such components.
+- **Adapters.** An adapter authenticates with its own token, which it takes from
+  `OPENROIS_ADAPTER_GATEWAY_TOKEN`. Its session stays trusted (§17.8): the gateway
+  applies the allow lists of its clients itself.
+- **Exposure.** A gateway bound beyond loopback refuses to start without an auth file,
+  unless it is told it is insecure. TLS comes from a reverse proxy in front of the
+  gateway.
+
 
 ---
 

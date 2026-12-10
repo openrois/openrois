@@ -14,23 +14,42 @@ receives fixes. There are no long-term support branches before `v1.0`.
 
 Please read this before deploying OpenRoIS.
 
-The alpha releases **do not authenticate or authorize connections**. Any client that can
-reach the gateway can list components, reserve them, and command them, and any process
-that can reach the gateway can register itself as an adapter. Transport encryption is
-not enabled by default either.
+From 0.2, the gateway can **authenticate its peers and limit what each client may do**,
+as an OpenRoIS extension outside the RoIS messages
+([docs/rois-reference.md](docs/rois-reference.md), section 17.12):
+
+- **An auth file.** `openrois-gateway --auth-file auth.yaml` checks every WebSocket
+  upgrade before any RoIS message. `openrois-gateway auth add NAME` creates a random
+  token for a client or an adapter, prints it once, and stores only its SHA-256. A
+  connection without a valid token gets HTTP 401, and a client token used to register
+  an adapter, or the other way around, gets 403.
+- **A trusted header.** Behind a reverse proxy that signs users in, the auth file can
+  trust a user name header, from the proxy's addresses only.
+- **Allow lists.** Each client lists the component refs it may see and the refs it may
+  bind. A component a client may not see answers like one that does not exist.
+- **Secure by default.** Without an auth file the gateway accepts every peer with every
+  permission, as RoIS 2.0 does, and binds loopback. Bound beyond loopback, it refuses to
+  start without an auth file unless it is given `--insecure`.
+
+What it does not do yet:
+
+- **No TLS.** The gateway speaks plain WebSocket. Put a reverse proxy that terminates
+  TLS in front of it whenever traffic leaves the machine, above all when clients send
+  tokens.
+- **Tokens in URLs.** Browsers send their token in the `token` query parameter, which
+  proxies and browser history may record. Prefer the `Authorization` header wherever
+  the client can set it, which every SDK except the browser one does.
+- **No expiry or revocation list.** A token is valid until its line is removed from the
+  auth file and the gateway restarts.
+- **No per-operation roles.** An allow list says what a client may see and bind, not
+  which commands it may run on a component it holds.
 
 As a result:
 
-- Run the gateway **only on trusted networks**, and do not expose its port to the
-  internet.
-- Put your own authenticated reverse proxy or VPN in front of it if remote access is
-  required.
-- Treat every connected robot as reachable by every client on that network.
-
-Authentication with JSON Web Tokens, role-based authorization per RoIS operation, and
-TLS by default are planned for the authentication and authorization milestone on the
-[roadmap](docs/roadmap.md). The intended design is documented at
-[openrois.org](https://openrois.org/docs/concepts/security).
+- Run a gateway that others can reach **with an auth file and behind TLS**.
+- Run `--insecure` only on a network you trust, such as a lab or a container network.
+- Keep the auth file and the tokens readable only by the people who run the gateway and
+  the applications.
 
 ## Reporting a Vulnerability
 
@@ -59,8 +78,9 @@ the steps to reproduce it, and the impact you expect.
 ## Scope
 
 In scope: the OpenRoIS engine, gateway, component framework, SDKs, interface types, and
-the examples in this repository.
+the examples in this repository, including a way around the authentication and the
+allow lists described above.
 
 Out of scope: vulnerabilities in the physical robots, virtual avatars, or digital services behind an adapter, in
-third-party dependencies (please report those upstream), and the known absence of
-authentication described above, which is tracked on the roadmap.
+third-party dependencies (please report those upstream), and the known limits listed
+above, such as the absence of TLS in the gateway itself.

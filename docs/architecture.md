@@ -488,9 +488,9 @@ logic lives in the engine, which is fully open source.
 
 ### Gateway Responsibilities
 
-- **Terminate the control-plane transport** (WebSocket, with TLS in front of it) and,
-  once authentication lands, authenticate every connection before any RoIS message is
-  processed (planned).
+- **Terminate the control-plane transport** (WebSocket, with TLS in front of it), and
+  authenticate every connection before any RoIS message is processed when it has an
+  auth file.
 - **Hold the bindings** of its clients for every engine below it. Clients connect to the
   top engine of a hierarchy.
 - **Route** each call to the sub HRI Engine that owns the target component, and run
@@ -1013,9 +1013,11 @@ Example JWT claims used downstream for authorization:
 | **mTLS** (client certs) | Strongest auth | Cert provisioning for browsers |
 
 Recommended path: engine-internal JWT for the prototype, then OIDC provider for
-multi-tenant deployments. The current engine does not authenticate or authorize
-connections at all, so the alpha should run only on trusted networks. Authentication
-and authorization are a planned milestone on the [roadmap](roadmap.md).
+multi-tenant deployments. Since 0.2 the gateway authenticates every WebSocket upgrade
+against an auth file of hashed bearer tokens, or a header from a trusted reverse proxy,
+and limits each client to the components its allow list lets it see and bind
+([rois-reference.md](rois-reference.md), section 17.12). JWT, OIDC and roles per RoIS
+operation remain on the [roadmap](roadmap.md).
 
 ---
 
