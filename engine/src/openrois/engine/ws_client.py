@@ -29,6 +29,7 @@ from functools import partial
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
+from openrois.engine.auth import redact_credentials_in_logs
 from openrois.engine.engine import Engine
 from openrois.engine.jsonrpc import Outbox, send_text, serve_session
 
@@ -61,6 +62,7 @@ class WsClient:
                 (OpenRoIS extension). Defaults to ``OPENROIS_ADAPTER_GATEWAY_TOKEN``, so
                 adapters released before authentication existed can use it unchanged.
         """
+        redact_credentials_in_logs()
         self._engine = engine
         token = token if token is not None else os.environ.get(TOKEN_ENV)
         self._headers = {"Authorization": f"Bearer {token}"} if token else None

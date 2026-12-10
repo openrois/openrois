@@ -21,6 +21,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import ipaddress
+import logging
+import re
 import secrets
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -32,6 +34,9 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 __all__ = [
+    "REDACTED",
+    "RedactCredentials",
+    "redact_credentials_in_logs",
     "ALLOW_ALL",
     "AllowList",
     "AnyOf",
@@ -280,3 +285,48 @@ class AnyOf:
             if identity is not None:
                 return identity
         return None
+
+
+# -- Logs --------------------------------------------------------------------------------
+
+#: What stands for a credential in a log record.
+REDACTED = "REDACTED"
+
+_CREDENTIALS = (
+    # The value of a token query parameter, in a request line or a URL.
+    (re.compile(r"([?&]token=)[^&#\s\"']+"), r"\1" + REDACTED),
+    # The value of an Authorization header, as websockets logs headers at debug level.
+    (re.compile(r"(?im)^([<>] authorization:\s*).*$"), r"\1" + REDACTED),
+)
+
+#: The loggers of the websockets package, which log every request line and header at
+#: debug level.
+WEBSOCKETS_LOGGERS = ("websockets.server", "websockets.client")
+
+
+class RedactCredentials(logging.Filter):
+    """Replaces bearer tokens in log records with ``REDACTED``.
+
+    It covers the ``token`` query parameter and the ``Authorization`` header, which
+    the websockets package logs at debug level with every request.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        redacted = message
+        for pattern, replacement in _CREDENTIALS:
+            redacted = pattern.sub(replacement, redacted)
+        if redacted != message:
+            record.msg, record.args = redacted, None
+        return True
+
+
+_REDACT = RedactCredentials()
+
+
+def redact_credentials_in_logs() -> None:
+    """Install :class:`RedactCredentials` on the websockets loggers, once."""
+    for name in WEBSOCKETS_LOGGERS:
+        log = logging.getLogger(name)
+        if _REDACT not in log.filters:
+            log.addFilter(_REDACT)

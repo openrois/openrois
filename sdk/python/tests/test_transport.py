@@ -1404,3 +1404,30 @@ class TestClient:
             with pytest.raises(RoISError):
                 await client.disconnect()
             assert client.transport.state is TransportState.DISCONNECTED
+
+
+class TestTokens:
+    async def test_no_token_reaches_the_debug_logs(
+        self, scripted_url: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.DEBUG):
+            transport = WebSocketTransport()
+            await transport.connect(f"{scripted_url}/reverse", token="ort_header_secret")
+            await transport.close()
+            logging.getLogger("websockets.client").debug(
+                "> GET %s HTTP/1.1", "/?token=ort_query_secret"
+            )
+        text = "\n".join(r.getMessage() for r in caplog.records)
+        assert "Authorization: REDACTED" in text
+        assert "> GET /?token=REDACTED HTTP/1.1" in text
+        assert "ort_header_secret" not in text and "ort_query_secret" not in text
+
+    async def test_a_failed_connection_does_not_quote_a_token_in_the_url(self) -> None:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        transport = WebSocketTransport(connect_timeout=2)
+        with pytest.raises(RoISConnectionError) as caught:
+            await transport.connect(f"ws://127.0.0.1:{port}/?token=ort_query_secret")
+        assert "ort_query_secret" not in str(caught.value)
+        assert caught.value.url == f"ws://127.0.0.1:{port}/?token=REDACTED"

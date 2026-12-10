@@ -24,6 +24,7 @@ import asyncio
 import inspect
 import json
 import logging
+import re
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
@@ -38,6 +39,37 @@ from websockets.exceptions import ConnectionClosed, WebSocketException
 from openrois.sdk.errors import RequestTimeoutError, RoISConnectionError, RpcError, TransportError
 
 logger = logging.getLogger(__name__)
+
+#: What stands for a token in a log record or an error.
+REDACTED = "REDACTED"
+
+_TOKEN_PARAM = re.compile(r"([?&]token=)[^&#\s\"']+")
+_AUTHORIZATION = re.compile(r"(?im)^([<>] authorization:\s*).*$")
+
+
+def redact(text: str) -> str:
+    """The text with the value of every ``token`` query parameter replaced."""
+    return _TOKEN_PARAM.sub(r"\1" + REDACTED, text)
+
+
+class _RedactCredentials(logging.Filter):
+    """Replaces bearer tokens in the records of the websockets client logger.
+
+    websockets logs the request line and every header at debug level, which would put
+    the ``Authorization`` header or a ``token`` query parameter in the log.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        redacted = _AUTHORIZATION.sub(r"\1" + REDACTED, redact(message))
+        if redacted != message:
+            record.msg, record.args = redacted, None
+        return True
+
+
+_CLIENT_LOGGER = logging.getLogger("websockets.client")
+if not any(isinstance(f, _RedactCredentials) for f in _CLIENT_LOGGER.filters):
+    _CLIENT_LOGGER.addFilter(_RedactCredentials())
 
 type Listener[*Args] = Callable[[*Args], object]
 
@@ -287,8 +319,11 @@ class WebSocketTransport(Emitter):
                 this transport is not disconnected.
         """
         if self._state is not TransportState.DISCONNECTED:
-            raise RoISConnectionError(f"Cannot connect: transport is in state {self._state}", url)
-        self._url = url
+            raise RoISConnectionError(
+                f"Cannot connect: transport is in state {self._state}", redact(url)
+            )
+        shown = redact(url)
+        self._url = shown
         self._state = TransportState.CONNECTING
         ended = self._connect_ended = asyncio.Event()
         try:
@@ -309,15 +344,17 @@ class WebSocketTransport(Emitter):
                 if closed_first
                 else f"Connection timed out after {self._connect_timeout}s"
             )
-            raise RoISConnectionError(message, url) from error
+            raise RoISConnectionError(message, shown) from error
         except (OSError, WebSocketException, ValueError) as error:
-            raise RoISConnectionError(f"WebSocket connection failed: {error}", url) from error
+            raise RoISConnectionError(
+                redact(f"WebSocket connection failed: {error}"), shown
+            ) from error
         else:
             if self._state is TransportState.CLOSING:
                 # close() ran after the handshake had ended, too late to stop it. Set aside,
                 # because close() is waiting for this attempt to end.
                 self._run_aside("close", socket.close(1000, "client closed"))
-                raise RoISConnectionError("Connection closed by client", url)
+                raise RoISConnectionError("Connection closed by client", shown)
             self._socket = socket
             self._state = TransportState.CONNECTED
             self._reader = asyncio.create_task(self._read(socket))

@@ -39,7 +39,12 @@ from websockets.frames import CloseCode
 from websockets.http11 import Request as HttpRequest
 from websockets.http11 import Response
 
-from openrois.engine.auth import Authenticator, Identity, Request
+from openrois.engine.auth import (
+    Authenticator,
+    Identity,
+    Request,
+    redact_credentials_in_logs,
+)
 from openrois.engine.child import ChildEngine
 from openrois.engine.engine import Engine
 from openrois.engine.jsonrpc import Outbox, send_text, serve_session
@@ -72,6 +77,7 @@ class WsServer:
             authenticator: Checks every upgrade request. None accepts every peer with
                 every permission, as RoIS 2.0 does.
         """
+        redact_credentials_in_logs()
         self._engine = engine
         self._child_timeout = child_timeout
         self._authenticator = authenticator

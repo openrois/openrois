@@ -14,7 +14,14 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
 from openrois.engine import Engine, WsClient, WsServer
-from openrois.engine.auth import AllowList, AuthFile, Request, TrustedHeader, hash_token
+from openrois.engine.auth import (
+    AllowList,
+    AuthFile,
+    RedactCredentials,
+    Request,
+    TrustedHeader,
+    hash_token,
+)
 from tests._support import CHILD_TIMEOUT, Navigation, PersonDetection, RpcClient, wait_until
 
 OPERATOR, OBSERVER, ADAPTER = "ort_operator", "ort_observer", "ort_adapter"
@@ -294,3 +301,38 @@ async def test_an_engine_whose_components_are_all_hidden_leaves_the_profile(
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_no_token_reaches_the_debug_logs(
+    secured: Secured, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG):
+        header = await _client(secured.url, OPERATOR)
+        await header.close()
+        query = RpcClient(await connect(f"{secured.url}/?token={OBSERVER}"))
+        await query.close()
+        other = Engine("other")
+        adapter = asyncio.create_task(WsClient(other, secured.url, token=ADAPTER).run_async())
+        await wait_until(lambda: "other" in secured.engine.child_engine_ids())
+        adapter.cancel()
+        await asyncio.gather(adapter, return_exceptions=True)
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "authorization: redacted" in text.lower()
+    assert "token=REDACTED" in text
+    for token in (OPERATOR, OBSERVER, ADAPTER):
+        assert token not in text
+
+
+def test_the_filter_redacts_query_tokens_and_authorization_headers() -> None:
+    record = logging.LogRecord(
+        "websockets.server", logging.DEBUG, __file__, 1, "< GET %s HTTP/1.1",
+        ("/?a=1&token=ort_secret&b=2",), None,
+    )
+    assert RedactCredentials().filter(record)
+    assert record.getMessage() == "< GET /?a=1&token=REDACTED&b=2 HTTP/1.1"
+    header = logging.LogRecord(
+        "websockets.client", logging.DEBUG, __file__, 1, "> %s: %s",
+        ("Authorization", "Bearer ort_secret"), None,
+    )
+    RedactCredentials().filter(header)
+    assert header.getMessage() == "> Authorization: REDACTED"
