@@ -7,8 +7,10 @@ import re
 import signal
 import socket
 import sys
+from pathlib import Path
 
 import pytest
+import yaml
 from websockets.asyncio.client import connect
 
 from openrois.gateway import main
@@ -81,3 +83,26 @@ def test_the_help_names_the_auth_command(capsys: pytest.CaptureFixture[str]) -> 
     with pytest.raises(SystemExit):
         main(["--help"])
     assert "openrois-gateway auth add" in capsys.readouterr().out
+
+
+def test_auth_add_binds_an_adapter_to_its_engine_ids(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    auth = tmp_path / "auth.yaml"
+    assert main(["auth", "add", "kachaka", "--adapter", "--file", str(auth)]) == 0
+    assert main(["auth", "add", "lab", "--adapter", "--engine-id", "lab-*",
+                 "--engine-id", "kachaka-2", "--file", str(auth)]) == 0
+    data = yaml.safe_load(auth.read_text())
+    assert [a["engine_ids"] for a in data["adapters"]] == [["kachaka"], ["lab-*", "kachaka-2"]]
+    capsys.readouterr()
+    assert main(["auth", "list", "--file", str(auth)]) == 0
+    assert "engine_ids=['lab-*', 'kachaka-2']" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [["app", "--engine-id", "x"], ["robot", "--adapter", "--see", "*"]],
+)
+def test_auth_add_refuses_options_of_the_other_kind(tmp_path: Path, argv: list[str]) -> None:
+    assert main(["auth", "add", *argv, "--file", str(tmp_path / "auth.yaml")]) == 2
+    assert not (tmp_path / "auth.yaml").exists()

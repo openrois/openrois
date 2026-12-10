@@ -25,6 +25,7 @@ from openrois.engine.auth import (
 from tests._support import CHILD_TIMEOUT, Navigation, PersonDetection, RpcClient, wait_until
 
 OPERATOR, OBSERVER, ADAPTER = "ort_operator", "ort_observer", "ort_adapter"
+LOWER = "ort_lower"
 
 AUTH = {
     "clients": [
@@ -33,7 +34,11 @@ AUTH = {
         {"name": "observer", "token_sha256": hash_token(OBSERVER),
          "allow": {"see": ["robot/person_detection"], "bind": []}},
     ],
-    "adapters": [{"name": "robot", "token_sha256": hash_token(ADAPTER)}],
+    "adapters": [
+        {"name": "robot", "token_sha256": hash_token(ADAPTER),
+         "engine_ids": ["robot", "empty", "other"]},
+        {"name": "lower", "token_sha256": hash_token(LOWER)},
+    ],
 }
 
 
@@ -336,3 +341,58 @@ def test_the_filter_redacts_query_tokens_and_authorization_headers() -> None:
     )
     RedactCredentials().filter(header)
     assert header.getMessage() == "> Authorization: REDACTED"
+
+
+
+async def test_an_adapter_may_serve_only_its_engine_ids(
+    secured: Secured, caplog: pytest.LogCaptureFixture
+) -> None:
+    intruder = Engine("intruder")
+    task = asyncio.create_task(WsClient(intruder, secured.url, token=LOWER).run_async())
+    try:
+        with caplog.at_level(logging.WARNING, logger="openrois.engine.ws_server"):
+            await wait_until(lambda: "may not serve engine id intruder" in caplog.text)
+        assert "intruder" not in secured.engine.child_engine_ids()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_a_profile_change_to_an_engine_id_outside_the_list_is_refused(
+    secured: Secured,
+) -> None:
+    lower = Engine("lower")
+    lower_server = WsServer(lower, child_timeout=CHILD_TIMEOUT)
+    await lower.start()
+    await lower_server.start("127.0.0.1", 0)
+    up = asyncio.create_task(WsClient(lower, secured.url, token=LOWER).run_async())
+    sub: asyncio.Task[None] | None = None
+    try:
+        await wait_until(lambda: "lower" in secured.engine.child_engine_ids())
+        below = Engine("below")
+        sub = asyncio.create_task(
+            WsClient(below, f"ws://127.0.0.1:{lower_server.port}").run_async()
+        )
+        await wait_until(lambda: "below" in lower.child_engine_ids())
+        # The changed profile names an engine id outside the adapter's list, so the
+        # gateway closes the connection and the child engine leaves.
+        await wait_until(lambda: "lower" not in secured.engine.child_engine_ids())
+    finally:
+        for task in (up, sub):
+            if task is not None:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        await lower_server.stop()
+        await lower.stop()
+
+
+def test_an_adapter_entry_defaults_to_its_name() -> None:
+    auth = AuthFile.model_validate(
+        {"adapters": [{"name": "kachaka", "token_sha256": hash_token("ort_k")}]}
+    )
+    identity = auth.authenticator().authenticate(
+        Request(path="/adapter", headers={"authorization": "Bearer ort_k"},
+                remote_address="127.0.0.1", query={})
+    )
+    assert identity is not None and identity.kind == "adapter"
+    assert identity.may_serve("kachaka") and not identity.may_serve("kachaka2")

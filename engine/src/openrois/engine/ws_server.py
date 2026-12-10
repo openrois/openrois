@@ -159,7 +159,7 @@ class WsServer:
         if path == ADAPTER_PATH:
             if identity is not None:
                 logger.info("Adapter %s authenticated", identity.name)
-            await self._handle_child(connection)
+            await self._handle_child(connection, identity)
         else:
             if identity is not None:
                 logger.info(
@@ -169,15 +169,30 @@ class WsServer:
 
     # -- Child engines -------------------------------------------------------------------
 
-    async def _handle_child(self, connection: ServerConnection) -> None:
-        """Discover and add one child engine, and serve it until it disconnects."""
+    async def _handle_child(
+        self, connection: ServerConnection, identity: Identity | None = None
+    ) -> None:
+        """Discover and add one child engine, and serve it until it disconnects.
+
+        With an identity, every engine id of the child, at discovery and after each
+        profile change, must be one the identity may serve.
+        """
         async def refuse(reason: str) -> None:
             await connection.close(CloseCode.POLICY_VIOLATION, _close_reason(reason))
+
+        def check_engine_ids(child: ChildEngine, engine_ids: frozenset[str]) -> None:
+            if identity is not None:
+                for engine_id in sorted(engine_ids):
+                    if not identity.may_serve(engine_id):
+                        raise ValueError(
+                            f"Adapter {identity.name} may not serve engine id {engine_id}."
+                        )
+            self._engine.check_engine_ids(child, engine_ids)
 
         child = ChildEngine(
             partial(send_text, connection),
             request_timeout=self._child_timeout,
-            check_engine_ids=self._engine.check_engine_ids,
+            check_engine_ids=check_engine_ids,
             on_profile_changed=self._engine.profile_changed,
             on_refused=refuse,
         )

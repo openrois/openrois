@@ -83,6 +83,12 @@ class Identity:
     name: str
     kind: Kind = "client"
     allow: AllowList = field(default=ALLOW_ALL)
+    engine_ids: tuple[str, ...] = ("*",)
+    """For an adapter: the engine ids it may serve, as shell-style patterns."""
+
+    def may_serve(self, engine_id: str) -> bool:
+        """Whether an adapter may register an engine under this engine id."""
+        return any(fnmatchcase(engine_id, pattern) for pattern in self.engine_ids)
 
 
 @dataclass(frozen=True)
@@ -153,6 +159,14 @@ class _AdapterEntry(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1)
     token_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    engine_ids: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        description=(
+            "Engine ids the adapter may serve, as shell-style patterns. Without it, only "
+            "its name. A lower gateway lists the engine ids of every engine below it."
+        ),
+    )
 
 
 class _UserEntry(BaseModel):
@@ -229,7 +243,12 @@ class TokenFile:
         self._clients = {
             e.token_sha256: Identity(e.name, "client", _allow(e.allow)) for e in auth.clients
         }
-        self._adapters = {e.token_sha256: Identity(e.name, "adapter") for e in auth.adapters}
+        self._adapters = {
+            e.token_sha256: Identity(
+                e.name, "adapter", engine_ids=tuple(e.engine_ids or [e.name])
+            )
+            for e in auth.adapters
+        }
 
     def authenticate(self, request: Request) -> Identity | None:
         token = bearer_token(request)

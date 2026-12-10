@@ -25,6 +25,12 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--adapter", action="store_true", help="an adapter, not a client")
     add.add_argument("--see", action="append", default=None, help="ref pattern, repeatable")
     add.add_argument("--bind", action="append", default=None, help="ref pattern, repeatable")
+    add.add_argument(
+        "--engine-id",
+        action="append",
+        default=None,
+        help="for an adapter: engine id pattern it may serve, repeatable (default: NAME)",
+    )
     listing = commands.add_parser("list", help="list the identities of an auth file")
     listing.add_argument("--file", type=Path, default=Path("auth.yaml"))
     return parser
@@ -36,17 +42,29 @@ def main(argv: Sequence[str]) -> int:
     if args.command == "list":
         for section in ("clients", "adapters"):
             for item in data.get(section, []):
+                if section == "adapters":
+                    engine_ids = item.get("engine_ids") or [item["name"]]
+                    print(f"adapter  {item["name"]:24} engine_ids={engine_ids}")
+                    continue
                 allow = item.get("allow", {})
-                print(f"{section[:-1]:8} {item["name"]:24} see={allow.get('see', '-')} "
+                print(f"client   {item["name"]:24} see={allow.get('see', '-')} "
                       f"bind={allow.get('bind', '-')}")
         return 0
     section = "adapters" if args.adapter else "clients"
+    if args.adapter and (args.see or args.bind):
+        print("--see and --bind are for clients, not adapters", file=sys.stderr)
+        return 2
+    if args.engine_id and not args.adapter:
+        print("--engine-id is for adapters: add --adapter", file=sys.stderr)
+        return 2
     if any(e["name"] == args.name for e in data.get(section, [])):
         print(f"{args.name} is already in {args.file}", file=sys.stderr)
         return 2
     token = new_token()
     entry: dict[str, object] = {"name": args.name, "token_sha256": hash_token(token)}
-    if not args.adapter:
+    if args.adapter:
+        entry["engine_ids"] = args.engine_id or [args.name]
+    else:
         entry["allow"] = {"see": args.see or ["*"], "bind": args.bind or []}
     data.setdefault(section, []).append(entry)
     AuthFile.model_validate(data)

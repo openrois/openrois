@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `--auth-file` (`OPENROIS_GATEWAY_AUTH_FILE`, `auth_file`): a YAML file of the identities that may connect and what each may see and bind (OpenRoIS extension). Without it the gateway accepts every peer with every permission, as RoIS 2.0 does.
 - `openrois-gateway auth add NAME [--see PATTERN] [--bind PATTERN] [--adapter]` creates a token, prints it once, and adds its SHA-256 to the auth file, which it keeps readable by its owner only. `openrois-gateway auth list` lists the identities. `openrois-gateway --help` names both.
+- `openrois-gateway auth add NAME --adapter [--engine-id PATTERN]` binds an adapter's token to the engine ids it may serve, by default its name. A lower gateway lists the engine ids of every engine below it. `--see` and `--bind` are refused for an adapter, and `--engine-id` for a client.
 - The gateway logs `Authentication on: N clients, M adapters` at startup, with `trusted header` when the file has one, and each client and adapter that signs in by name.
 
 ### Changed

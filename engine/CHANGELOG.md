@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `WsServer(authenticator=...)`, `Engine.open_session(identity=..., allow=...)`, and `WsServer.authenticates`. The server logs each identity that signs in by name, never its token.
 - `WsClient(token=...)` and the adapter setting `gateway_token`, which an adapter takes from `OPENROIS_ADAPTER_GATEWAY_TOKEN`, and never from a flag, which would show it in the process list. An adapter that predates the setting picks the variable up unchanged.
 - `WsServer` and `WsClient` install `RedactCredentials` on the websockets loggers, which log every request line and header at debug level, so a `token` query parameter or an `Authorization` header shows as `REDACTED` in the log.
+- An adapter token serves only the engine ids its entry lists in `engine_ids`, as shell-style patterns, by default its name. The gateway refuses a child engine whose profile names another engine id, at discovery and after every profile change, and closes its connection with code 1008. So one adapter's token cannot register components under another adapter's engine id, which the allow lists of clients name.
 
 ### Changed
 
