@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Added
 
 - Authentication and authorization of the peers of a `WsServer`, an OpenRoIS extension outside the RoIS messages, in `openrois.engine.auth`. An `Authenticator` checks every WebSocket upgrade request, before any RoIS message: one without a valid identity gets HTTP 401, and an identity on the wrong path (a client on `/adapter`, an adapter elsewhere) gets 403. `AuthFile` reads a YAML file of hashed bearer tokens for clients and adapters, and optionally trusts a user name header set by a reverse proxy on listed addresses (`TrustedHeader`). A bearer token comes in the `Authorization` header, or in the `token` query parameter for browsers, which cannot set WebSocket headers.
@@ -66,7 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Type information for every public name (`py.typed`).
 - `openrois-interfaces` 0.1.0a5 or later is required, because the engine reads the `Branch` model that release introduced.
 
-[unreleased]: https://github.com/openrois/openrois/compare/engine-v0.1.0...HEAD
+[unreleased]: https://github.com/openrois/openrois/compare/engine-v0.2.0...HEAD
+[0.2.0]: https://github.com/openrois/openrois/releases/tag/engine-v0.2.0
 [0.1.0]: https://github.com/openrois/openrois/releases/tag/engine-v0.1.0
 [0.1.0a4]: https://github.com/openrois/openrois/releases/tag/engine-v0.1.0-alpha.4
 [0.1.0a3]: https://github.com/openrois/openrois/releases/tag/engine-v0.1.0-alpha.3

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Added
 
 - `RoISClient.connect(url, { token })` sends a bearer token to a gateway that authenticates (OpenRoIS extension). In Node.js it goes in the `Authorization` header of the WebSocket upgrade, and without `token` the client takes the `OPENROIS_TOKEN` environment variable. In a browser, which cannot set WebSocket headers, it goes in the `token` query parameter, replacing one the URL had. A refused token fails the connection: Node.js reports HTTP 401, and a browser reports only that the connection failed. `ConnectionError` never quotes the token, and shows a `token` parameter of a URL as `token=REDACTED`.
@@ -41,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The builders for CQL2-Text conditions, exported from `@openrois/sdk`: `componentRef`, `componentType`, `componentTypeUrn`, `eq`, `like`, `allOf` and `quote`, with the property names `COMPONENT_REF` and `COMPONENT_TYPE`.
 - `WebSocketTransport` (`@openrois/sdk/transport`), under `client.transport`, with a raw `send` for methods outside the catalog, request and connect timeouts in milliseconds (30 and 10 seconds by default), and a custom WebSocket factory. The errors `TransportError`, `ConnectionError`, `RequestTimeoutError` and `RpcError` come from both entry points.
 
-[unreleased]: https://github.com/openrois/openrois/compare/sdk-javascript-v0.1.0...HEAD
+[unreleased]: https://github.com/openrois/openrois/compare/sdk-javascript-v0.2.0...HEAD
+[0.2.0]: https://github.com/openrois/openrois/releases/tag/sdk-javascript-v0.2.0
 [0.1.0]: https://github.com/openrois/openrois/releases/tag/sdk-javascript-v0.1.0
 [0.1.0-alpha.1]: https://github.com/openrois/openrois/releases/tag/sdk-javascript-v0.1.0-alpha.1

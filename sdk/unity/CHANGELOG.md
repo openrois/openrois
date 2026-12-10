@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Added
 
 - `RoISClient.ConnectAsync(url, token: ...)` sends a bearer token to a gateway that authenticates (OpenRoIS extension), in the `Authorization` header of the WebSocket upgrade. Without `token`, it takes the `OPENROIS_TOKEN` environment variable (`RoISClient.TokenVariable`). A gateway that refuses the token answers HTTP 401, raised as `RoISConnectionException`. A token with a character a header cannot carry is refused with `ArgumentException` before connecting, and no message quotes the token.
@@ -15,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** `WebSocketTransport.ConnectAsync(url, token, cancellationToken)` takes the token before the cancellation token. A caller that passes a `CancellationToken` by position names it: `cancellationToken: ct`.
 - The package version is 0.2.0, in step with OpenRoIS 0.2.0.
+- The bundled `OpenRoIS.Interfaces` assembly is version 0.2.0, with the same types as 0.1.0.
 
 ## [0.1.0] - 2026-11-10
 
@@ -46,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Support for stripped builds: the assemblies that `System.Text.Json` reads by reflection are preserved.
 - A `Navigation Session` sample, which runs connect, bind, execute and the completed notification against the mock adapter.
 
-[unreleased]: https://github.com/openrois/openrois/compare/sdk-unity-v0.1.0...HEAD
+[unreleased]: https://github.com/openrois/openrois/compare/sdk-unity-v0.2.0...HEAD
+[0.2.0]: https://github.com/openrois/openrois/releases/tag/sdk-unity-v0.2.0
 [0.1.0]: https://github.com/openrois/openrois/releases/tag/sdk-unity-v0.1.0
 [0.1.0-alpha.1]: https://github.com/openrois/openrois/releases/tag/sdk-unity-v0.1.0-alpha.1
