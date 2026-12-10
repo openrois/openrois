@@ -194,7 +194,7 @@ flowchart TB
 
     subgraph L2["Gateway (hosts Engine, main)"]
         direction LR
-        Auth["Auth<br/>(planned)"]
+        Auth["Auth<br/>tokens, allow lists"]
         Session["Sessions"]
         WSServer["WebSocket Server<br/>JSON-RPC 2.0"]
         Router["RoIS Router<br/>SystemIF, CommandIF, QueryIF, EventIF, StreamingIF (planned)"]
@@ -263,7 +263,7 @@ layers align with the RoIS specification.
 
 ### What the MVP Does Not Yet Demonstrate
 
-- Authentication and RBAC.
+- Roles per command, and tokens from an identity provider.
 - Media streaming.
 - The full 17-component library.
 - Mixed paradigm (a physical robot and a virtual avatar on one gateway).
@@ -459,8 +459,8 @@ network, and both speak JSON-RPC 2.0 over WebSocket.
 
 The **gateway** is the process that hosts the main engine and faces the
 network. It is the only internet-facing process and the single enforcement point
-for security once authentication and authorization land (a planned milestone on the
-roadmap).
+for security: it authenticates its peers and applies each client's allow list
+(sections 14 and 15).
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -482,8 +482,8 @@ roadmap).
 ```
 
 The gateway hosts the main engine and provides the WebSocket server. It may later
-include infrastructure such as a REST API for authentication and fleet management, and
-monitoring (planned). The RoIS
+include infrastructure such as a REST API for fleet management, and monitoring
+(planned). The RoIS
 logic lives in the engine, which is fully open source.
 
 ### Gateway Responsibilities
@@ -501,8 +501,8 @@ logic lives in the engine, which is fully open source.
 - **Push profile-change notifications** to all connected clients via
   `rois.system.profile_changed` when a sub HRI Engine connects, changes or disconnects.
   Clients re-fetch the profile automatically. No polling needed.
-- **Filter** `search()`/`query()` results and **guard** `bind()`/`execute()` per
-  the caller's authorization scope (planned).
+- **Filter** `get_profile()`/`search()` results and **guard** every other operation per
+  the caller's allow list (section 15).
 
 The gateway accepts both adapter connections (on the `/adapter` path) and client
 connections (on any other path) on the same WebSocket port. It distinguishes them by the
@@ -974,103 +974,94 @@ Important distinction the spec preserves:
 
 ## 14. Authentication
 
-The spec's `connect()` takes **no parameters**. It assumes a trusted LAN. For remote
-access we authenticate **before** any RoIS message is processed, at the WebSocket
-upgrade.
+The spec's `connect()` takes **no parameters**. It assumes a trusted LAN. OpenRoIS
+authenticates **before** any RoIS message is processed, at the WebSocket upgrade, as an
+extension outside the RoIS messages
+([rois-reference.md](rois-reference.md), section 17.12).
 
 ```
-Client                                   Gateway
-  │ 1. POST /auth/token {client_id,…}      │
-  │ ─────────────────────────────────────► │
-  │ ◄──── {access_token (JWT), expires} ── │
+Operator / Client                        Gateway (--auth-file auth.yaml)
+  │ 0. openrois-gateway auth add app       │   token printed once, SHA-256 stored
   │                                        │
-  │ 2. WS upgrade  Authorization: Bearer … │
+  │ 1. WS upgrade  Authorization: Bearer … │   (a browser: ?token=…)
   │ ─────────────────────────────────────► │
-  │ ◄──── 101 Switching Protocols ──────── │   (401 if token missing/invalid)
-  │                                        │
-  │ 3. RoIS connect()                      │   now inside the RoIS layer
+  │ ◄──── 101 Switching Protocols ──────── │   (401 without a valid token,
+  │                                        │    403 on the wrong path)
+  │ 2. RoIS connect()                      │   now inside the RoIS layer
   │ ─────────────────────────────────────► │
   │ ◄──── ReturnCode_t::OK ─────────────── │
 ```
 
-Example JWT claims used downstream for authorization:
+| Method | For |
+|--------|-----|
+| **Bearer tokens** in the auth file | Labs, demos and small deployments on a network you control |
+| **Trusted header** from a reverse proxy that signs users in (oauth2-proxy, an OIDC provider) | Deployments people reach from outside, with single sign-on |
 
-```json
-{
-  "sub": "operator-alice",
-  "roles": ["operator"],
-  "fleet_scope": ["warehouse-north", "lab-b"],
-  "components": ["person_detection", "navigation", "video_streaming"],
-  "iat": 1749500000,
-  "exp": 1749503600
-}
-```
+Adapters authenticate with their own tokens, each bound to the engine ids it may serve.
+Without an auth file the gateway accepts every peer, as RoIS 2.0 does, and then refuses
+to bind beyond loopback unless it is given `--insecure`. TLS comes from a reverse proxy.
+[securing-a-gateway.md](securing-a-gateway.md) shows the deployment.
 
-| Approach | Pros | Cons |
-|----------|------|------|
-| **Engine-internal JWT** | No external deps, simplest | Single trust domain |
-| **OIDC provider** (Keycloak, Auth0, Dex) | SSO, federation, user mgmt | Extra infrastructure |
-| **mTLS** (client certs) | Strongest auth | Cert provisioning for browsers |
-
-Recommended path: engine-internal JWT for the prototype, then OIDC provider for
-multi-tenant deployments. Since 0.2 the gateway authenticates every WebSocket upgrade
-against an auth file of hashed bearer tokens, or a header from a trusted reverse proxy,
-and limits each client to the components its allow list lets it see and bind
-([rois-reference.md](rois-reference.md), section 17.12). JWT, OIDC and roles per RoIS
-operation remain on the [roadmap](roadmap.md).
+Not there yet: token expiry and revocation without a restart, and tokens the gateway
+would validate itself, such as JWTs from an OIDC provider. They would feed the same
+allow lists.
 
 ---
 
 ## 15. Authorization & Fleet Segmentation
 
-Authorization is enforced **per RoIS operation** inside the gateway. The spec's
-`Condition_t` (a string carrying an ISO 19143 `QueryExpression`) and `component_ref`
-are the natural enforcement points.
-
-### RBAC Model
-
-| Role | Fleet Scope | Component Scope |
-|------|-------------|-----------------|
-| **admin** | all | all |
-| **operator** | assigned | assigned (incl. actuation) |
-| **viewer** | assigned | detection + streaming only |
-| **maintenance** | assigned | system_information |
+Authorization is enforced **per RoIS operation** inside the gateway, against an **allow
+list** per client: the component refs it may **see** and the refs it may **bind**, as
+shell-style patterns on `engine_id/name`. `component_ref` is the enforcement point.
 
 ### Enforcement Points
 
-| Interface / Op | Enforcement |
-|----------------|-------------|
-| `connect()` | Verify JWT. Expose only sub HRI Engines within `fleet_scope`. |
-| `search(condition)` | Filter `component_ref_list` to authorized fleet + components. |
-| `bind(component_ref)` | Reject refs outside scope (`BAD_PARAMETER` / `UNSUPPORTED`). |
-| `execute(command_unit_list)` | Validate every `component_ref` in the sequence. |
-| `query(query_type, condition)` | Filter results to authorized fleets (e.g. `robot_position`). |
-| `subscribe(event_type, condition)` | Deliver `notify_event` only for authorized sources. Scope `subscribe_id` to the session. |
-| `connect_stream()` | Require `streaming` scope. SFU enforces per-stream ACL. |
+| Interface / operation | Enforcement |
+|-----------------------|-------------|
+| WebSocket upgrade | No valid identity: HTTP 401. A client token on `/adapter`, or an adapter token elsewhere: HTTP 403. |
+| `get_profile()`, `search()` | Leave out the components the caller may not see, and an engine whose components are all hidden. |
+| `bind()`, `bind_any()` | A hidden ref answers `UNSUPPORTED`, as a missing one does. A seen ref outside the bind list answers `ERROR`. |
+| `release()`, `get_parameter()`, `set_parameter()`, `execute()` | A hidden ref answers `UNSUPPORTED`. The Command interface needs a bind, so the bind list governs it. |
+| `query()`, `subscribe()` | A condition selects among the components the caller may see only. |
+| `get_command_result()`, `get_event_detail()`, `get_error_detail()` | An id about a hidden component answers `BAD_PARAMETER`, as an unknown id does. |
+| `notify_event`, `notify_error` | Reach a session through its subscriptions and binds only, which need a component it may see. |
+| A child engine's profile | Every engine id it declares, at discovery and after each change, must be one its adapter token may serve. Otherwise the gateway closes the connection with code 1008. |
 
 ### Worked Example
 
 ```
 Org: Acme Robotics
-├── Fleet warehouse-north  → Robot-A1, Robot-A2
-├── Fleet warehouse-south  → Robot-B1, Robot-B2
-└── Fleet lab-b            → Robot-C1
+├── Fleet warehouse-north  → engines a1, a2
+├── Fleet warehouse-south  → engines b1, b2
+└── Fleet lab-b            → engine c1
 ```
 
-- **Alice** (`operator`, scope `warehouse-north`): `search()` returns only A1/A2.
-  `bind("Robot-B1/navigation")` is rejected.
-- **Bob** (`admin`, scope `*`): sees and controls everything.
-- **Carol** (`viewer`, scope `warehouse-north,south`): `search()` returns detection +
-  streaming only. `bind(navigation)` is rejected. `connect_stream(video)` is allowed.
+```yaml
+clients:
+  # Each entry also has its token_sha256, left out here.
+  - name: alice      # operator of warehouse-north
+    allow: {see: ["a*/*"], bind: ["a*/*"]}
+  - name: bob        # administrator
+    allow: {see: ["*"], bind: ["*"]}
+  - name: carol      # viewer of both warehouses, detection only
+    allow: {see: ["[ab]*/person_detection"], bind: []}
+```
 
-Because the gateway filters at `search()`, robots outside a caller's scope are
-**invisible**. The caller cannot discover or address them.
+- **Alice**: `search()` returns only the components of a1 and a2.
+  `bind("b1/navigation")` answers `UNSUPPORTED`, as if b1 did not exist.
+- **Bob**: sees and controls everything.
+- **Carol**: `search()` returns the person detectors of both warehouses. A bind answers
+  `ERROR`. She can query and subscribe to them.
+
+Because the gateway filters at `get_profile()` and `search()`, robots outside a caller's
+allow list are **invisible**. The caller cannot discover or address them. Roles per
+command, such as a viewer who may run `start` but not `stop`, are not there yet.
 
 ### Defense in Depth
 
-1. **TLS** on the remote edge.
-2. **JWT/OIDC** authentication at WebSocket upgrade.
-3. **RBAC** authorization per RoIS operation in the gateway.
+1. **TLS** on the remote edge, from a reverse proxy.
+2. **Token or trusted header** at the WebSocket upgrade.
+3. **Allow lists** per component ref in the gateway.
 4. **DDS-Security** (or per-fleet DDS domains) in the data plane, when using ROS 2.
 5. **Transport encryption** on media (DTLS/SRTP with WebRTC), in the data plane.
 
@@ -1207,7 +1198,7 @@ in openrois-adapter-reachy-mini. Only the component SDK lives in the monorepo, u
 | RPC envelope | JSON-RPC 2.0 | Protobuf, CBOR |
 | Media | Any, described by the streaming component; optional WebRTC integration (aiortc / GStreamer webrtcbin) as the default | none prescribed |
 | SFU (large fleets) | mediasoup, LiveKit | Janus |
-| Auth | Keycloak (OIDC) / engine JWT | Auth0, Dex, mTLS |
+| Auth | Auth file of bearer tokens; a trusted header from oauth2-proxy with Keycloak or another OIDC provider | mTLS at the proxy |
 | Perception | YOLO, MediaPipe, Whisper | platform-specific |
 | Navigation | robot: gRPC API or Nav2, avatar: NavMesh | custom |
 | Speech synthesis | Piper, VOICEVOX, Coqui TTS | cloud TTS |

@@ -105,8 +105,8 @@ class WsServer:
         """Start listening. Returns once the server accepts connections.
 
         Args:
-            host: Interface to bind. The default is loopback only, because the server
-                does not authenticate its peers.
+            host: Interface to bind. The default is loopback only, because a server
+                without an authenticator accepts every peer.
             port: Port to listen on. Use 0 for an ephemeral port, then read
                 :attr:`port`.
         """

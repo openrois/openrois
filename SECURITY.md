@@ -16,7 +16,9 @@ Please read this before deploying OpenRoIS.
 
 From 0.2, the gateway can **authenticate its peers and limit what each client may do**,
 as an OpenRoIS extension outside the RoIS messages
-([docs/rois-reference.md](docs/rois-reference.md), section 17.12):
+([docs/rois-reference.md](docs/rois-reference.md), section 17.12).
+[Securing a gateway](docs/securing-a-gateway.md) walks through the setups, from a laptop
+to a deployment behind a reverse proxy.
 
 - **An auth file.** `openrois-gateway --auth-file auth.yaml` checks every WebSocket
   upgrade before any RoIS message. `openrois-gateway auth add NAME` creates a random
@@ -27,6 +29,11 @@ as an OpenRoIS extension outside the RoIS messages
   trust a user name header, from the proxy's addresses only.
 - **Allow lists.** Each client lists the component refs it may see and the refs it may
   bind. A component a client may not see answers like one that does not exist.
+- **Adapter engine ids.** Each adapter token serves only the engine ids its entry lists,
+  so one adapter cannot take another adapter's engine id and the components clients'
+  allow lists name by it.
+- **No token in the logs.** The gateway, adapters and the Python SDK show the `token`
+  query parameter and the `Authorization` header as `REDACTED`, also at debug level.
 - **Secure by default.** Without an auth file the gateway accepts every peer with every
   permission, as RoIS 2.0 does, and binds loopback. Bound beyond loopback, it refuses to
   start without an auth file unless it is given `--insecure`.
@@ -43,6 +50,12 @@ What it does not do yet:
   auth file and the gateway restarts.
 - **No per-operation roles.** An allow list says what a client may see and bind, not
   which commands it may run on a component it holds.
+- **The MCP server's HTTP mode.** `openrois-mcp` over streamable HTTP has no
+  authentication of its own: whoever reaches its port acts with the gateway token the
+  server holds. It listens on loopback by default. Keep it there, or use stdio.
+- **The auth file is the simple method.** It suits labs and small deployments on a
+  network you control. For anything public-facing, let a reverse proxy sign users in and
+  pass a trusted header, as the guide shows.
 
 As a result:
 

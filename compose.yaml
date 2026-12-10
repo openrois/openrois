@@ -25,7 +25,8 @@ services:
       # to do without an auth file unless told it is insecure. This stack is a local
       # demo: its port is published on 127.0.0.1 only. For anything else, mount an auth
       # file made with "openrois-gateway auth add" and set OPENROIS_GATEWAY_AUTH_FILE
-      # instead, and give the adapter its token in OPENROIS_ADAPTER_GATEWAY_TOKEN.
+      # instead, and give the adapter its token in OPENROIS_ADAPTER_GATEWAY_TOKEN, made
+      # with "openrois-gateway auth add mock --adapter --engine-id mock --engine-id mock_peer".
       OPENROIS_GATEWAY_INSECURE: "true"
 
   mock-adapter:

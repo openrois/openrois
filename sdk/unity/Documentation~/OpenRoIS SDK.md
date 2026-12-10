@@ -89,8 +89,8 @@ OpenRoIS SDK version 0.1.0 includes the following known limitations:
   stripping High.
 - There is no automatic reconnect. A suspended mobile app can lose its socket, and the
   application then connects again and binds again.
-- No authentication. The OpenRoIS gateway does not authenticate connections in the alpha
-  releases. Use it on trusted networks only.
+- `wss://` has not been exercised. Put a reverse proxy that terminates TLS in front of a
+  gateway whenever a token leaves the machine.
 
 ## Package Contents
 

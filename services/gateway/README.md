@@ -58,7 +58,13 @@ openrois-gateway --auth-file auth.yaml
 ```
 
 `--see` and `--bind` are shell-style patterns on the whole ref, `engine_id/name`, and may
-repeat. A client without `--see` sees everything, and without `--bind` binds nothing.
+repeat. A client without `--see` sees everything, and without `--bind` binds nothing. An
+adapter's token serves only its own engine id, its name by default, and `--engine-id`,
+repeatable, lists others, for example every engine below a lower gateway.
+
+The auth file is the simple, built-in method, for labs and small deployments on a network
+you control, not for anything public-facing. [Securing a gateway](https://github.com/openrois/openrois/blob/dev/docs/securing-a-gateway.md)
+shows the production setup, with a reverse proxy that terminates TLS and signs users in.
 
 - **Clients** send the token in the `Authorization: Bearer` header. The Python, JavaScript
   and Unity SDKs take a `token` option and read `OPENROIS_TOKEN` by default. Browsers,
@@ -69,7 +75,7 @@ repeat. A client without `--see` sees everything, and without `--bind` binds not
   may see but not bind answers `bind` with `ERROR`.
 
 The gateway logs `Authentication on: N clients, M adapters` at startup and each identity
-that signs in by name, and never logs a token. The file can also trust a user name header
+that signs in by name, and never logs a token, also at `--log-level debug`. The file can also trust a user name header
 set by a reverse proxy that signs users in:
 
 ```yaml
@@ -80,6 +86,7 @@ clients:
 adapters:
   - name: reachy-mini
     token_sha256: 2c26b4...
+    engine_ids: [reachy-mini]  # optional, by default the name
 trusted_header:              # optional
   header: X-Forwarded-User
   proxies: ["127.0.0.1"]     # addresses or networks the proxy connects from
