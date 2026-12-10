@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Session, lastUrl } from "./lib/session";
+import { Session, lastUrl, splitToken } from "./lib/session";
 import { SessionContext, useSession } from "./lib/useSession";
 import { useTheme } from "./lib/theme";
 import { Header } from "./components/Header";
@@ -20,6 +20,13 @@ export type View =
   | { kind: "component"; ref: string; tab: ComponentTab };
 
 const PARAMS = new URLSearchParams(window.location.search);
+
+// A token in ?url= leaves the address bar and the history at once, and stays in memory.
+const START = splitToken(PARAMS.get("url") ?? "");
+if (START.token) {
+  PARAMS.set("url", START.url);
+  window.history.replaceState(null, "", `${window.location.pathname}?${PARAMS}${window.location.hash}`);
+}
 const CODE_KEY = "openrois-inspector-sdk-calls";
 
 /**
@@ -27,7 +34,7 @@ const CODE_KEY = "openrois-inspector-sdk-calls";
  * used, then the build setting, then the gateway of `docker compose up` on this machine.
  */
 function defaultUrl(): string {
-  return PARAMS.get("url") || lastUrl() || import.meta.env.VITE_GATEWAY_URL || "ws://localhost:8765";
+  return START.url || lastUrl() || import.meta.env.VITE_GATEWAY_URL || "ws://localhost:8765";
 }
 
 function storedShowCode(): boolean {
@@ -49,7 +56,7 @@ function Shell() {
 
   // ?autoconnect=1 connects on load, so a quickstart link is one click.
   useEffect(() => {
-    if (PARAMS.get("autoconnect") === "1") void session.connect(url);
+    if (PARAMS.get("autoconnect") === "1") void session.connect(url, { token: START.token });
     return () => void session.disconnect();
   }, [session, url]);
 
@@ -89,7 +96,7 @@ function Shell() {
         {lost && (
           <div className="banner" role="alert">
             The connection to the gateway was lost. Binds and subscriptions ended with it.
-            <button type="button" className="btn btn-small" onClick={() => void session.connect(state.url)}>
+            <button type="button" className="btn btn-small" onClick={() => void session.reconnect()}>
               Reconnect
             </button>
           </div>
@@ -110,7 +117,7 @@ function Shell() {
           </>
         ) : (
           <main className="main" style={{ padding: 0, flex: 1 }}>
-            <ConnectScreen defaultUrl={url} />
+            <ConnectScreen defaultUrl={url} defaultToken={START.token} />
           </main>
         )}
         <Footer />

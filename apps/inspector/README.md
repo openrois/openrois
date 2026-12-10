@@ -24,6 +24,20 @@ connects to the gateway on `ws://localhost:8765`, with the mock adapter behind i
 or open the page with `?url=ws://host:port`. The Inspector remembers the last gateway it
 reached.
 
+A gateway that authenticates (OpenRoIS extension) needs a bearer token. Enter it in the token
+field of the connect screen. The SDK sends it as the `token` query parameter of the WebSocket
+URL, because a browser cannot set WebSocket headers, so use `wss://` beyond your own machine.
+The Inspector keeps the token in memory for the open page only: it never goes in storage, in the
+remembered gateway URL or in the page URL. A `token` parameter in a gateway URL, or in the
+`?url=` of the page, moves to the token field and leaves the URL. A browser does not show why
+a WebSocket upgrade failed, so without a token a refused connection reads as an unreachable
+gateway, and the connect screen says the gateway may require one.
+
+A session the gateway accepted without a token shows a quiet **No token** note in the header,
+which links to [securing a gateway](https://github.com/openrois/openrois/blob/dev/docs/securing-a-gateway.md):
+that gateway most likely lets anyone who reaches it see and command its robots, unless a
+reverse proxy signed you in.
+
 ## What It Shows
 
 | Area | What you do there |
@@ -58,7 +72,7 @@ The Inspector links the types and the SDK of this repository, so build both firs
 cd apps/inspector
 npm install
 npm run dev        # http://localhost:5173, against a gateway on ws://localhost:8765
-npm test           # the sequence and engine models
+npm test           # the sequence and engine models, and the session
 npm run typecheck
 npm run build      # the static files that the image serves
 ```

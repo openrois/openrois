@@ -866,3 +866,121 @@ describe("WebSocketTransport", () => {
     });
   });
 });
+// ---------------------------------------------------------------------------
+// Tokens: the bearer token of a gateway that authenticates (OpenRoIS extension)
+// ---------------------------------------------------------------------------
+
+describe("a token", () => {
+  const TOKEN = "s3cret/token+value";
+
+  /** A transport that records the URL and headers of every socket it creates. */
+  function recordingTransport(factoryError?: (url: string) => Error) {
+    const calls: { url: string; headers: Record<string, string> }[] = [];
+    let mock: MockWebSocket | undefined;
+    const transport = new WebSocketTransport({
+      webSocketFactory: (url, headers) => {
+        calls.push({ url, headers });
+        if (factoryError) throw factoryError(url);
+        mock = new MockWebSocket();
+        return mock;
+      },
+    });
+    return { transport, calls, getMock: () => mock! };
+  }
+
+  /**
+   * Run connect() as a browser would: with no process.versions.node. The factory runs
+   * inside the call, so the stub can go as soon as it returns.
+   */
+  function connectInBrowser(transport: WebSocketTransport, url: string, token?: string) {
+    vi.stubGlobal("process", { env: {}, versions: {} });
+    try {
+      return transport.connect(url, { token });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it("goes in the Authorization header in Node.js, and leaves the URL alone", async () => {
+    const { transport, calls, getMock } = recordingTransport();
+
+    const connecting = transport.connect("ws://gateway:8765/?site=lab", { token: TOKEN });
+    getMock().simulateOpen();
+    await connecting;
+
+    expect(calls).toEqual([
+      { url: "ws://gateway:8765/?site=lab", headers: { Authorization: `Bearer ${TOKEN}` } },
+    ]);
+  });
+
+  it("sends no header without a token, or with an empty one", async () => {
+    for (const token of [undefined, ""]) {
+      const { transport, calls, getMock } = recordingTransport();
+      const connecting = transport.connect("ws://gateway:8765", { token });
+      getMock().simulateOpen();
+      await connecting;
+      expect(calls).toEqual([{ url: "ws://gateway:8765", headers: {} }]);
+    }
+  });
+
+  it.each([
+    ["no query", "ws://gateway:8765", "ws://gateway:8765?token=s3cret%2Ftoken%2Bvalue"],
+    [
+      "other parameters, which keep their order and spelling",
+      "ws://gateway:8765/rois?b=2&a=x%20y",
+      "ws://gateway:8765/rois?b=2&a=x%20y&token=s3cret%2Ftoken%2Bvalue",
+    ],
+    [
+      "a token parameter already",
+      "ws://gateway:8765/?token=old&site=lab",
+      "ws://gateway:8765/?site=lab&token=s3cret%2Ftoken%2Bvalue",
+    ],
+  ])("goes in the token query parameter in a browser, for a URL with %s", async (_name, url, expected) => {
+    const { transport, calls, getMock } = recordingTransport();
+
+    const connecting = connectInBrowser(transport, url, TOKEN);
+    getMock().simulateOpen();
+    await connecting;
+
+    expect(calls).toEqual([{ url: expected, headers: {} }]);
+  });
+
+  it("never appears in a ConnectionError, in Node.js or in a browser", async () => {
+    // A browser's WebSocket quotes the URL it refuses, query and all.
+    const { transport } = recordingTransport((url) => new Error(`The URL '${url}' is invalid.`));
+
+    const errors = await Promise.all([
+      transport.connect("ws://gateway:8765/?site=lab", { token: TOKEN }).catch((e: unknown) => e),
+      connectInBrowser(transport, "ws://gateway:8765/?site=lab", TOKEN).catch((e: unknown) => e),
+    ]);
+
+    for (const error of errors) {
+      expect(error).toBeInstanceOf(ConnectionError);
+      const { message, url } = error as ConnectionError;
+      expect(`${message} ${url}`).not.toContain("s3cret");
+      expect(url).toBe("ws://gateway:8765/?site=lab");
+    }
+    expect((errors[1] as ConnectionError).message).toContain("token=REDACTED");
+  });
+
+  it("is redacted from the URL of an error when the URL itself carries it", async () => {
+    const { transport, getMock } = recordingTransport();
+
+    const connecting = transport.connect("ws://gateway:8765/?token=s3cret&site=lab");
+    getMock().simulateError("refused: ws://gateway:8765/?token=s3cret&site=lab");
+    const error = (await connecting.catch((e: unknown) => e)) as ConnectionError;
+
+    expect(error).toBeInstanceOf(ConnectionError);
+    expect(error.url).toBe("ws://gateway:8765/?token=REDACTED&site=lab");
+    expect(error.message).not.toContain("s3cret");
+  });
+
+  it("is redacted from an error message that quotes it", async () => {
+    const { transport, getMock } = recordingTransport();
+
+    const connecting = transport.connect("ws://gateway:8765", { token: TOKEN });
+    getMock().simulateError(`rejected Bearer ${TOKEN}`);
+
+    await expect(connecting).rejects.toThrow("rejected Bearer REDACTED");
+  });
+});

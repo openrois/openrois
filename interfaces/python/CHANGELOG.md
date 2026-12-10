@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
+### Changed
+
+- Version 0.2.0, in step with OpenRoIS 0.2.0, with the same models, method catalog and profiles as 0.1.0. The packages of OpenRoIS share their major and minor version, so this release aligns the numbers and changes nothing else.
+
 ## [0.1.0] - 2026-11-10
 
 ### Changed
@@ -100,7 +106,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `BusAdapter` protocol with its request and response models.
 - JSON Schema exported from the models into `interfaces/schema/`.
 
-[unreleased]: https://github.com/openrois/openrois/compare/interfaces-v0.1.0...HEAD
+[unreleased]: https://github.com/openrois/openrois/compare/interfaces-v0.2.0...HEAD
+[0.2.0]: https://github.com/openrois/openrois/releases/tag/interfaces-v0.2.0
 [0.1.0]: https://github.com/openrois/openrois/releases/tag/interfaces-v0.1.0
 [0.1.0a6]: https://github.com/openrois/openrois/releases/tag/interfaces-v0.1.0-alpha.6
 [0.1.0a5]: https://github.com/openrois/openrois/releases/tag/interfaces-v0.1.0-alpha.5

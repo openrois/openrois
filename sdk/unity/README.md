@@ -13,7 +13,7 @@ The package is not on a registry. Add it by Git URL, with the tag of the release
 ```json title="Packages/manifest.json"
 {
   "dependencies": {
-    "org.openrois.sdk": "https://github.com/openrois/openrois.git?path=sdk/unity#sdk-unity-v0.1.0"
+    "org.openrois.sdk": "https://github.com/openrois/openrois.git?path=sdk/unity#sdk-unity-v0.2.0"
   }
 }
 ```
@@ -44,7 +44,7 @@ Nothing has run on a device for this release, so treat Android and headsets as u
 
 Unity adds the Android internet permission when it sees its own networking classes, and `ClientWebSocket` is not one of them. An Android build needs **Internet Access** set to **Require** in the Player settings, which is `PlayerSettings.Android.forceInternetPermission`.
 
-`wss://` has not been exercised: every run used `ws://`. The gateway does not authenticate connections in the alpha releases, so use it on trusted networks only.
+`wss://` has not been exercised: every run used `ws://`. A gateway that authenticates takes the token of `ConnectAsync(url, token: ...)`, or `OPENROIS_TOKEN`. Use a gateway without authentication on trusted networks only, and see [securing a gateway](https://github.com/openrois/openrois/blob/dev/docs/securing-a-gateway.md).
 
 ## Usage
 
@@ -129,7 +129,7 @@ Wait before you release the component: `ReleaseAsync` aborts your running comman
 
 | RoIS interface | Methods |
 |----------------|---------|
-| System | `RoISClient.ConnectAsync(url, requestTimeout, connectTimeout, cancellationToken)`, `DisconnectAsync()`, `GetProfileAsync(condition)`, `GetErrorDetailAsync(errorId, condition)` |
+| System | `RoISClient.ConnectAsync(url, requestTimeout, connectTimeout, token, cancellationToken)`, `DisconnectAsync()`, `GetProfileAsync(condition)`, `GetErrorDetailAsync(errorId, condition)` |
 | Command | `SearchAsync(condition)`, `BindAsync(componentRef)`, `BindAnyAsync(condition)`, `ReleaseAsync(componentRef)`, `GetParameterAsync(componentRef)`, `SetParameterAsync(componentRef, parameters)`, `ExecuteAsync(commandUnitList)`, `GetCommandResultAsync(commandId, condition)` |
 | Query | `QueryAsync(queryType, condition)` |
 | Event | `SubscribeAsync(eventType, condition)`, `UnsubscribeAsync(subscribeId)`, `GetEventDetailAsync(eventId, condition)` |
@@ -226,6 +226,13 @@ var client = await RoISClient.ConnectAsync(
 |-----------|---------|---------|
 | `requestTimeout` | 30 seconds | How long a request waits for its reply |
 | `connectTimeout` | 10 seconds | How long the WebSocket has to open |
+| `token` | The `OPENROIS_TOKEN` environment variable | A bearer token for a gateway that authenticates (OpenRoIS extension) |
+
+A gateway that authenticates refuses a WebSocket upgrade without a valid token with HTTP 401, and `ConnectAsync` throws a `RoISConnectionException`. The token goes out as `Authorization: Bearer <token>` on the upgrade, and the SDK never logs it or puts it in an exception message:
+
+```csharp
+var client = await RoISClient.ConnectAsync("wss://gateway.example:8765", token: token);
+```
 
 ## Mobile Lifecycle
 
@@ -318,6 +325,7 @@ The wire has no version handshake, so a mismatch shows only when a message carri
 
 | `org.openrois.sdk` | `OpenRoIS.Interfaces` | `openrois-gateway` | `openrois-engine` | `openrois-interfaces` | `openrois-components-core` |
 |---|---|---|---|---|---|
+| 0.2.0 | 0.2.0 | 0.2.0 | 0.2.0 | 0.2.0 | 0.2.0 |
 | 0.1.0 | 0.1.0 | 0.1.0 | 0.1.0 | 0.1.0 | 0.1.0 |
 | 0.1.0-alpha.1 | 0.1.0-alpha.6 | 0.1.0a1 | 0.1.0a2 | 0.1.0a6 | 0.1.0a1 |
 

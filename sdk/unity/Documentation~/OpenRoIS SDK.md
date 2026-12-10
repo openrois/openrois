@@ -17,7 +17,7 @@ Package Manager window or in `Packages/manifest.json`. Unity needs Git on the ma
 ```json
 {
   "dependencies": {
-    "org.openrois.sdk": "https://github.com/openrois/openrois.git?path=sdk/unity#sdk-unity-v0.1.0"
+    "org.openrois.sdk": "https://github.com/openrois/openrois.git?path=sdk/unity#sdk-unity-v0.2.0"
   }
 }
 ```
@@ -49,6 +49,9 @@ Debug.Log(ended[ids[0]]);
 await client.ReleaseAsync(nav);
 ```
 
+For a gateway that authenticates, pass a bearer token with `token:` (OpenRoIS extension).
+Without one, `ConnectAsync` reads the `OPENROIS_TOKEN` environment variable.
+
 The **Navigation Session** sample runs this session against the mock adapter. The
 [README](https://github.com/openrois/openrois/blob/dev/sdk/unity/README.md) covers the
 whole API, the listeners, the exceptions and the mobile lifecycle. The
@@ -71,7 +74,7 @@ tests needs `com.unity.test-framework` in the project.
 
 ## Known Limitations
 
-OpenRoIS SDK version 0.1.0 includes the following known limitations:
+OpenRoIS SDK version 0.2.0 includes the following known limitations:
 
 - Android builds, but nothing has run on a device for this release, so Android and VR
   headsets are unconfirmed. iOS has not been built. Windows and macOS players have not
@@ -86,8 +89,8 @@ OpenRoIS SDK version 0.1.0 includes the following known limitations:
   stripping High.
 - There is no automatic reconnect. A suspended mobile app can lose its socket, and the
   application then connects again and binds again.
-- No authentication. The OpenRoIS gateway does not authenticate connections in the alpha
-  releases. Use it on trusted networks only.
+- `wss://` has not been exercised. Put a reverse proxy that terminates TLS in front of a
+  gateway whenever a token leaves the machine.
 
 ## Package Contents
 
@@ -106,6 +109,7 @@ OpenRoIS SDK version 0.1.0 includes the following known limitations:
 
 | Date | Reason |
 |------|--------|
+| December 11, 2026 | Updated for package version 0.2.0 |
 | November 10, 2026 | Updated for package version 0.1.0 |
 | November 7, 2026 | Rewritten for `RoISClient` |
 | September 18, 2026 | Document created for package version 0.1.0-alpha.1 |

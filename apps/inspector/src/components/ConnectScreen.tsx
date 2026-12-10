@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { mayNeedToken } from "../lib/session";
 import { useSession } from "../lib/useSession";
 import { Card, Tag } from "./ui";
 
@@ -24,9 +25,11 @@ const EXPLAINERS = [
 ];
 
 /** The first screen: where the gateway is, and what a service application does with it. */
-export function ConnectScreen({ defaultUrl }: { defaultUrl: string }) {
+export function ConnectScreen({ defaultUrl, defaultToken = "" }: { defaultUrl: string; defaultToken?: string }) {
   const [session, state] = useSession();
   const [url, setUrl] = useState(defaultUrl);
+  // Kept in this component only, so it goes when the page does.
+  const [token, setToken] = useState(defaultToken);
   const [requestTimeout, setRequestTimeout] = useState("30000");
   const [connectTimeout, setConnectTimeout] = useState("10000");
   const busy = state.status === "connecting";
@@ -37,6 +40,7 @@ export function ConnectScreen({ defaultUrl }: { defaultUrl: string }) {
     void session.connect(url.trim(), {
       requestTimeout: Number(requestTimeout) || undefined,
       connectTimeout: Number(connectTimeout) || undefined,
+      token: token.trim(),
     });
   };
 
@@ -62,6 +66,16 @@ export function ConnectScreen({ defaultUrl }: { defaultUrl: string }) {
             spellCheck={false}
             autoFocus
           />
+          <input
+            className="input mono token"
+            type="password"
+            aria-label="Gateway token"
+            placeholder="Token (optional)"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+          />
           <button type="submit" className="btn btn-primary" disabled={busy || url.trim() === ""}>
             {busy ? "Connecting" : failed ? "Retry" : "Connect"} <Tag>connect</Tag>
           </button>
@@ -71,6 +85,7 @@ export function ConnectScreen({ defaultUrl }: { defaultUrl: string }) {
           <p className="message bad">
             Could not reach <span className="mono">{state.url}</span>. Is the compose stack running?{" "}
             <span className="mono">docker compose up --build</span>
+            {mayNeedToken(state) && " The gateway may also require a token."}
             {state.error && <span className="field-help"> ({state.error})</span>}
           </p>
         )}

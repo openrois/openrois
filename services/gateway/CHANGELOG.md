@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
+### Added
+
+- `--auth-file` (`OPENROIS_GATEWAY_AUTH_FILE`, `auth_file`): a YAML file of the identities that may connect and what each may see and bind (OpenRoIS extension). Without it the gateway accepts every peer with every permission, as RoIS 2.0 does.
+- `openrois-gateway auth add NAME [--see PATTERN] [--bind PATTERN] [--adapter]` creates a token, prints it once, and adds its SHA-256 to the auth file, which it keeps readable by its owner only. `openrois-gateway auth list` lists the identities. `openrois-gateway --help` names both.
+- `--allowed-origin` (`OPENROIS_GATEWAY_ALLOWED_ORIGINS`, `allowed_origins`) lists the origins of the web pages that may connect, by default the pages of this machine on any port, which covers the OpenRoIS Inspector of `docker compose` and of its dev server. Any other page gets HTTP 403, with or without an auth file, so a web page, or a DNS rebinding attack, cannot drive the gateway through a browser on its network. Programs and adapters send no `Origin` and are not affected. `*` turns the check off, with a warning at startup.
+- `openrois-gateway auth add NAME --adapter [--engine-id PATTERN]` binds an adapter's token to the engine ids it may serve, by default its name. A lower gateway lists the engine ids of every engine below it. `--see` and `--bind` are refused for an adapter, and `--engine-id` for a client.
+- `auth add` writes the auth file through a new file that only its owner can read and that then replaces it, so a crash leaves the old file whole. A missing or invalid auth file ends the gateway with exit code 2 and a message, not a traceback.
+- The gateway logs `Authentication on: N clients, M adapters` at startup, with `trusted header` when the file has one, and each client and adapter that signs in by name.
+
+### Changed
+
+- Authentication is optional and off by default. A gateway that listens beyond loopback without an auth file logs one warning that anyone on the network can see and command every robot, with the command that turns authentication on and a link to the guide to securing a gateway. On loopback it notes at `info` that authentication is off.
+- `openrois-gateway` 0.2.0 requires `openrois-engine` 0.2.0 or later, before 0.3.
+
 ## [0.1.0] - 2026-11-10
 
 ### Changed
@@ -29,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A graceful stop on SIGTERM and SIGINT that closes every connection with code 1001 and exits with code 0. Exit code 1 reports a gateway that cannot start, and exit code 2 an invalid configuration.
 - `Gateway` and `GatewayConfig`, to run the gateway inside another program.
 
-[unreleased]: https://github.com/openrois/openrois/compare/gateway-v0.1.0...HEAD
+[unreleased]: https://github.com/openrois/openrois/compare/gateway-v0.2.0...HEAD
+[0.2.0]: https://github.com/openrois/openrois/releases/tag/gateway-v0.2.0
 [0.1.0]: https://github.com/openrois/openrois/releases/tag/gateway-v0.1.0
 [0.1.0a1]: https://github.com/openrois/openrois/releases/tag/gateway-v0.1.0-alpha.1

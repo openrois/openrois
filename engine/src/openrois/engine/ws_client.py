@@ -23,11 +23,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 from functools import partial
 
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
+from openrois.engine.auth import redact_credentials_in_logs
 from openrois.engine.engine import Engine
 from openrois.engine.jsonrpc import Outbox, send_text, serve_session
 
@@ -35,6 +37,9 @@ logger = logging.getLogger(__name__)
 
 #: The request path the gateway expects child engines on.
 ADAPTER_PATH = "/adapter"
+
+#: The environment variable an adapter's token comes from when none is given.
+TOKEN_ENV = "OPENROIS_ADAPTER_GATEWAY_TOKEN"
 
 # Reconnection backoff, in seconds. A connection that lasted at least
 # _STABLE_CONNECTION_SECONDS resets the delay.
@@ -46,15 +51,21 @@ _STABLE_CONNECTION_SECONDS = 10.0
 class WsClient:
     """WebSocket client that serves an engine to its parent engine."""
 
-    def __init__(self, engine: Engine, gateway_url: str) -> None:
+    def __init__(self, engine: Engine, gateway_url: str, *, token: str | None = None) -> None:
         """Initialize the WsClient.
 
         Args:
             engine: The engine, with its components added.
             gateway_url: The WebSocket URL of the gateway. ``/adapter`` is appended
                 when the URL does not end with it.
+            token: The adapter's bearer token, for a gateway that authenticates
+                (OpenRoIS extension). Defaults to ``OPENROIS_ADAPTER_GATEWAY_TOKEN``, so
+                adapters released before authentication existed can use it unchanged.
         """
+        redact_credentials_in_logs()
         self._engine = engine
+        token = token if token is not None else os.environ.get(TOKEN_ENV)
+        self._headers = {"Authorization": f"Bearer {token}"} if token else None
         url = gateway_url.rstrip("/")
         self._url = url if url.endswith(ADAPTER_PATH) else url + ADAPTER_PATH
 
@@ -99,7 +110,7 @@ class WsClient:
         while True:
             try:
                 logger.info("Connecting to %s", self._url)
-                return await connect(self._url)
+                return await connect(self._url, additional_headers=self._headers)
             except (OSError, TimeoutError, InvalidHandshake) as exc:
                 logger.warning("Cannot connect to %s: %s. Retrying in %.1fs", self._url, exc, delay)
                 await asyncio.sleep(delay)

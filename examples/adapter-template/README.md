@@ -57,6 +57,11 @@ pip install -e ./interfaces/python -e ./engine -e ./components/core
    `OPENROIS_ADAPTER_ROBOT_ADDRESS`, `OPENROIS_ADAPTER_LOG_LEVEL`). The component sections
    come from the file.
 
+   For a gateway with an auth file, create the adapter's token on the gateway with
+   `openrois-gateway auth add my_robot --adapter`, and give it to the adapter in
+   `OPENROIS_ADAPTER_GATEWAY_TOKEN`. There is no flag for it, which would show it in the
+   process list, and a token in `adapter.yaml` ends up wherever the file goes.
+
 The adapter connects to the gateway, which reads its profile and lists `my_robot/navigation`,
 `my_robot/system_information` and `my_robot/battery`. Verify it with
 the [OpenRoIS Inspector](../../apps/inspector/README.md), which shows every component with

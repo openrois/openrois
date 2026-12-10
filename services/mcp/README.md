@@ -63,8 +63,11 @@ Give the full path of `openrois-mcp` in `command` if Claude Desktop does not fin
 
 ## Safety
 
-The gateway does not authenticate connections in the alpha releases, and an agent with
-actions allowed can move a physical robot. The server limits what an agent can do:
+An agent with actions allowed can move a physical robot. A gateway with an auth file
+limits the server to what its identity may see and bind: give the server its own client
+token in `OPENROIS_TOKEN`, with an allow list that names only what the agent needs (see
+[securing a gateway](https://github.com/openrois/openrois/blob/dev/docs/securing-a-gateway.md)).
+The server also limits what an agent can do:
 
 - **Read-only by default.** `bind`, `release`, `set_parameters` and `run_commands` exist only
   with `--allow-actions`. A read-only server binds nothing, not even for `get_parameters`.
@@ -79,7 +82,8 @@ actions allowed can move a physical robot. The server limits what an agent can d
   releases every bind, which aborts its running commands, and disconnects. Each step is best
   effort within five seconds, so a gateway that does not answer never holds up the exit.
 - **Local by default.** stdio needs no port. The streamable-http transport listens on loopback
-  unless `--host` says otherwise, and has no authentication either.
+  unless `--host` says otherwise. It has no authentication of its own: whoever reaches its
+  port acts with its gateway token, so keep it on loopback.
 
 ## One Server per Agent
 

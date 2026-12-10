@@ -23,7 +23,7 @@ git clone https://github.com/openrois/openrois.git
 pip install -e ./openrois/sdk/python
 ```
 
-`wss://` has not been exercised: every run used `ws://`. The gateway does not authenticate connections in the alpha releases, so use it on trusted networks only.
+`wss://` has not been exercised: every run used `ws://`. A gateway that authenticates takes the token of `connect(url, token=...)`, or `OPENROIS_TOKEN`. Use a gateway without authentication on trusted networks only, and see [securing a gateway](https://github.com/openrois/openrois/blob/dev/docs/securing-a-gateway.md).
 
 ## Usage
 
@@ -226,6 +226,7 @@ The wire has no version handshake, so a mismatch shows only when a message carri
 
 | `openrois-sdk` | `openrois-gateway` | `openrois-engine` | `openrois-interfaces` | `openrois-components-core` |
 |---|---|---|---|---|
+| 0.2.0 | 0.2.0 | 0.2.0 | 0.2.0 | 0.2.0 |
 | 0.1.0 | 0.1.0 | 0.1.0 | 0.1.0 | 0.1.0 |
 | 0.1.0a1 | 0.1.0a1 | 0.1.0a2 | 0.1.0a6 | 0.1.0a1 |
 

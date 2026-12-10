@@ -9,6 +9,8 @@ import sys
 from collections.abc import Sequence
 from importlib.metadata import PackageNotFoundError, version
 
+import yaml
+
 from openrois.gateway.app import Gateway
 from openrois.gateway.config import ConfigError, LogLevel, build_parser, load_config
 
@@ -26,7 +28,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns 0 after a graceful stop, 1 when the gateway cannot start (for
     example because the port is taken), and 2 for an invalid configuration.
     """
-    args = build_parser().parse_args(sys.argv[1:] if argv is None else list(argv))
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["auth"]:
+        from openrois.gateway import auth_cli
+
+        return auth_cli.main(argv[1:])
+    args = build_parser().parse_args(argv)
     if args.version:
         print(f"openrois-gateway {package_version()}")
         return EXIT_OK
@@ -42,7 +49,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         "Starting OpenRoIS gateway %s, engine id %s", package_version(), config.engine_id
     )
     try:
-        asyncio.run(Gateway(config).run())
+        gateway = Gateway(config)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        # A missing or unreadable auth file, or one that does not validate.
+        print(f"openrois-gateway: cannot read the auth file {config.auth_file}: {exc}",
+              file=sys.stderr)
+        return EXIT_CONFIG
+    try:
+        asyncio.run(gateway.run())
     except OSError as exc:
         logger.error("Cannot start the gateway: %s", exc)
         return EXIT_FAILURE

@@ -660,7 +660,7 @@ namespace OpenRoIS.Sdk.Core.Tests
         await using var server = TestServer.Mute();
         var transport = new WebSocketTransport();
         using var cancel = new CancellationTokenSource();
-        var attempt = transport.ConnectAsync(server.Url, cancel.Token);
+        var attempt = transport.ConnectAsync(server.Url, cancellationToken: cancel.Token);
         await Task.Delay(20);
 
         cancel.Cancel();
@@ -677,7 +677,7 @@ namespace OpenRoIS.Sdk.Core.Tests
       await using var server = TestServer.Mute();
       var transport = new WebSocketTransport();
       using var cancel = new CancellationTokenSource();
-      var attempt = transport.ConnectAsync(server.Url, cancel.Token);
+      var attempt = transport.ConnectAsync(server.Url, cancellationToken: cancel.Token);
       await Task.Delay(20);
 
       cancel.Cancel();
