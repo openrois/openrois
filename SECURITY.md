@@ -84,13 +84,10 @@ As a result:
 
 Please **do not open a public issue** for a security problem.
 
-Email **info@coarobo.com** with the subject "OpenRoIS security report".
-
-GitHub private vulnerability reporting is intentionally not enabled yet. The alpha
-releases implement the message-passing framework only, and access control sits outside
-the middleware, so advisory reports would not describe an OpenRoIS defect. It will be
-enabled when authentication and session management land (a planned milestone on the
-roadmap).
+Report it privately on GitHub: open the **Security** tab of
+[openrois/openrois](https://github.com/openrois/openrois/security) and choose **Report a
+vulnerability**. If you cannot use GitHub, email **info@coarobo.com** with the subject
+"OpenRoIS security report".
 
 Please include the affected component and version or commit, a description of the issue,
 the steps to reproduce it, and the impact you expect.
