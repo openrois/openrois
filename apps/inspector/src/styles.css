@@ -1267,6 +1267,11 @@ a.btn {
   padding: 10px 12px;
 }
 
+.connect-form .input.token {
+  flex: 0 1 220px;
+  min-width: 0;
+}
+
 .explainers {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

@@ -89,7 +89,7 @@ function Shell() {
         {lost && (
           <div className="banner" role="alert">
             The connection to the gateway was lost. Binds and subscriptions ended with it.
-            <button type="button" className="btn btn-small" onClick={() => void session.connect(state.url)}>
+            <button type="button" className="btn btn-small" onClick={() => void session.reconnect()}>
               Reconnect
             </button>
           </div>
