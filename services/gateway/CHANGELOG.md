@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `--auth-file` (`OPENROIS_GATEWAY_AUTH_FILE`, `auth_file`): a YAML file of the identities that may connect and what each may see and bind (OpenRoIS extension). Without it the gateway accepts every peer with every permission, as RoIS 2.0 does.
+- `openrois-gateway auth add NAME [--see PATTERN] [--bind PATTERN] [--adapter]` creates a token, prints it once, and adds its SHA-256 to the auth file, which it keeps readable by its owner only. `openrois-gateway auth list` lists the identities. `openrois-gateway --help` names both.
+- The gateway logs `Authentication on: N clients, M adapters` at startup, with `trusted header` when the file has one, and each client and adapter that signs in by name.
+
+### Changed
+
+- **Breaking:** a gateway bound beyond loopback, such as `--host 0.0.0.0`, refuses to start without an auth file and exits with code 2, unless it is given `--insecure` (`OPENROIS_GATEWAY_INSECURE`, `insecure`) to accept every peer without authentication. The container image sets the host to `0.0.0.0`, so it needs one of the two. `compose.yaml` runs its demo stack with `OPENROIS_GATEWAY_INSECURE=true` on a port published on 127.0.0.1 only.
+- `openrois-gateway` 0.2.0 requires `openrois-engine` 0.2.0 or later, before 0.3.
+
 ## [0.1.0] - 2026-11-10
 
 ### Changed

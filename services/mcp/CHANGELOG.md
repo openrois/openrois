@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Version 0.2.0, in step with OpenRoIS 0.2.0. The server reaches a gateway that authenticates with the token in `OPENROIS_TOKEN`, which `openrois-sdk` 0.2.0 sends. `openrois-mcp` 0.2.0 requires `openrois-sdk` 0.2.0 or later, before 0.3.
+
+### Changed
+
 - The server instructions and the package description say "digital services" where they said "AI services".
 
 ## [0.1.0] - 2026-11-10
