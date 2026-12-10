@@ -11,6 +11,11 @@ request path:
 - Any other path: a client (a service application). The server opens a session for it
   and answers its JSON-RPC requests through the engine.
 
+With an :class:`~openrois.engine.auth.Authenticator`, every upgrade request must
+authenticate first (OpenRoIS extension): one that does not gets HTTP 401, and an
+identity on the wrong path (a client on ``/adapter``, an adapter elsewhere) gets 403.
+A client's session carries the allow list of its identity.
+
 Each request runs in its own task, so a slow request does not hold up the others on
 the same connection. Replies go out as they finish, matched to their requests by id, as
 JSON-RPC 2.0 allows. Every message of a connection goes through one
@@ -24,12 +29,17 @@ import asyncio
 import json
 import logging
 from functools import partial
+from http import HTTPStatus
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
 from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 from websockets.frames import CloseCode
+from websockets.http11 import Request as HttpRequest
+from websockets.http11 import Response
 
+from openrois.engine.auth import Authenticator, Identity, Request
 from openrois.engine.child import ChildEngine
 from openrois.engine.engine import Engine
 from openrois.engine.jsonrpc import Outbox, send_text, serve_session
@@ -46,17 +56,32 @@ _MAX_CLOSE_REASON_BYTES = 123
 class WsServer:
     """WebSocket server for the clients and the child engines of an engine."""
 
-    def __init__(self, engine: Engine, *, child_timeout: float = 10.0) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        *,
+        child_timeout: float = 10.0,
+        authenticator: Authenticator | None = None,
+    ) -> None:
         """Initialize the WsServer.
 
         Args:
             engine: The engine that answers the requests and holds the child engines.
             child_timeout: Seconds to wait for a child engine's reply to a request,
                 including the discovery of its profile, before giving up.
+            authenticator: Checks every upgrade request. None accepts every peer with
+                every permission, as RoIS 2.0 does.
         """
         self._engine = engine
         self._child_timeout = child_timeout
+        self._authenticator = authenticator
+        self._identities: dict[int, Identity] = {}
         self._server: Server | None = None
+
+    @property
+    def authenticates(self) -> bool:
+        """Whether the server checks the peers that connect."""
+        return self._authenticator is not None
 
     @property
     def port(self) -> int:
@@ -79,7 +104,9 @@ class WsServer:
             port: Port to listen on. Use 0 for an ephemeral port, then read
                 :attr:`port`.
         """
-        self._server = await serve(self._handle_connection, host, port)
+        self._server = await serve(
+            self._handle_connection, host, port, process_request=self._check_request
+        )
         logger.info("Listening on ws://%s:%d", host, self.port)
 
     async def stop(self) -> None:
@@ -94,11 +121,45 @@ class WsServer:
         await self._server.wait_closed()
         self._server = None
 
+    def _check_request(
+        self, connection: ServerConnection, request: HttpRequest
+    ) -> Response | None:
+        """Authenticate an upgrade request, or answer it with 401 or 403."""
+        if self._authenticator is None:
+            return None
+        url = urlsplit(request.path)
+        remote = connection.remote_address
+        identity = self._authenticator.authenticate(
+            Request(
+                path=url.path,
+                headers={k.lower(): v for k, v in request.headers.raw_items()},
+                remote_address=remote[0] if remote else None,
+                query=dict(parse_qsl(url.query)),
+            )
+        )
+        if identity is None:
+            logger.warning("Refused an unauthenticated connection from %s", remote)
+            return connection.respond(HTTPStatus.UNAUTHORIZED, "Authentication required.\n")
+        wants_adapter = url.path == ADAPTER_PATH
+        if wants_adapter != (identity.kind == "adapter"):
+            logger.warning("Refused %s %s on %s", identity.kind, identity.name, url.path)
+            return connection.respond(HTTPStatus.FORBIDDEN, "Wrong credentials for this path.\n")
+        self._identities[id(connection)] = identity
+        return None
+
     async def _handle_connection(self, connection: ServerConnection) -> None:
-        if connection.request is not None and connection.request.path == ADAPTER_PATH:
+        identity = self._identities.pop(id(connection), None)
+        path = urlsplit(connection.request.path).path if connection.request else ""
+        if path == ADAPTER_PATH:
+            if identity is not None:
+                logger.info("Adapter %s authenticated", identity.name)
             await self._handle_child(connection)
         else:
-            await self._handle_client(connection)
+            if identity is not None:
+                logger.info(
+                    "Client %s authenticated from %s", identity.name, connection.remote_address
+                )
+            await self._handle_client(connection, identity)
 
     # -- Child engines -------------------------------------------------------------------
 
@@ -143,10 +204,17 @@ class WsServer:
 
     # -- Clients -------------------------------------------------------------------------
 
-    async def _handle_client(self, connection: ServerConnection) -> None:
+    async def _handle_client(
+        self, connection: ServerConnection, identity: Identity | None = None
+    ) -> None:
         """Serve one client until it disconnects, then close its session."""
         outbox = Outbox(partial(send_text, connection))
-        session = self._engine.open_session(outbox.notify)
+        if identity is None:
+            session = self._engine.open_session(outbox.notify)
+        else:
+            session = self._engine.open_session(
+                outbox.notify, identity=identity.name, allow=identity.allow
+            )
         await serve_session(self._engine, session, outbox, connection)
 
 

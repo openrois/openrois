@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel
 
+from openrois.engine.auth import ALLOW_ALL, AllowList
+
 #: Sends one notification to the peer of a session: the method name and its params.
 type Notify = Callable[[str, BaseModel], None]
 
@@ -29,9 +31,13 @@ class Session:
             check them again, and it names the command ids itself.
         connected: Whether the session completed ``rois.system.connect`` and has not
             disconnected since.
+        identity: Who the peer authenticated as, or None without authentication.
+        allow: The components the session may see and bind. OpenRoIS extension.
     """
 
     id: str
     notify: Notify
     trusted: bool = False
     connected: bool = False
+    identity: str | None = None
+    allow: AllowList = ALLOW_ALL

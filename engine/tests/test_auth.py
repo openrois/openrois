@@ -1,0 +1,296 @@
+"""Authentication at the upgrade and allow lists per identity (OpenRoIS extension)."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from openrois.interfaces.common import ComponentStatus
+from websockets.asyncio.client import connect
+from websockets.exceptions import InvalidStatus
+
+from openrois.engine import Engine, WsClient, WsServer
+from openrois.engine.auth import AllowList, AuthFile, Request, TrustedHeader, hash_token
+from tests._support import CHILD_TIMEOUT, Navigation, PersonDetection, RpcClient, wait_until
+
+OPERATOR, OBSERVER, ADAPTER = "ort_operator", "ort_observer", "ort_adapter"
+
+AUTH = {
+    "clients": [
+        {"name": "operator", "token_sha256": hash_token(OPERATOR),
+         "allow": {"see": ["*"], "bind": ["robot/*"]}},
+        {"name": "observer", "token_sha256": hash_token(OBSERVER),
+         "allow": {"see": ["robot/person_detection"], "bind": []}},
+    ],
+    "adapters": [{"name": "robot", "token_sha256": hash_token(ADAPTER)}],
+}
+
+
+class Secured:
+    def __init__(
+        self,
+        engine: Engine,
+        server: WsServer,
+        adapter: asyncio.Task[None],
+        navigation: Navigation,
+    ) -> None:
+        self.engine, self.server, self.adapter = engine, server, adapter
+        self.navigation = navigation
+
+    @property
+    def url(self) -> str:
+        return f"ws://127.0.0.1:{self.server.port}"
+
+
+@pytest.fixture
+async def secured() -> AsyncIterator[Secured]:
+    engine = Engine("gateway")
+    server = WsServer(
+        engine,
+        child_timeout=CHILD_TIMEOUT,
+        authenticator=AuthFile.model_validate(AUTH).authenticator(),
+    )
+    await engine.start()
+    await server.start("127.0.0.1", 0)
+    robot = Engine("robot")
+    navigation = Navigation()
+    robot.add_component("navigation", navigation)
+    robot.add_component("person_detection", PersonDetection())
+    task = asyncio.create_task(WsClient(robot, f"ws://127.0.0.1:{server.port}",
+                                        token=ADAPTER).run_async())
+    await wait_until(lambda: "robot" in engine.child_engine_ids())
+    try:
+        yield Secured(engine, server, task, navigation)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await server.stop()
+        await engine.stop()
+
+
+async def _client(url: str, token: str) -> RpcClient:
+    client = RpcClient(await connect(url, additional_headers={"Authorization": f"Bearer {token}"}))
+    assert (await client.call("rois.system.connect"))["return_code"] == "OK"
+    return client
+
+
+async def test_an_unauthenticated_client_gets_401(secured: Secured) -> None:
+    with pytest.raises(InvalidStatus) as caught:
+        await connect(secured.url)
+    assert caught.value.response.status_code == 401
+
+
+async def test_a_wrong_token_gets_401(secured: Secured) -> None:
+    with pytest.raises(InvalidStatus) as caught:
+        await connect(secured.url, additional_headers={"Authorization": "Bearer nope"})
+    assert caught.value.response.status_code == 401
+
+
+async def test_a_client_token_cannot_register_an_adapter(secured: Secured) -> None:
+    with pytest.raises(InvalidStatus) as caught:
+        await connect(secured.url + "/adapter",
+                      additional_headers={"Authorization": f"Bearer {OPERATOR}"})
+    assert caught.value.response.status_code == 403
+
+
+async def test_an_adapter_token_cannot_act_as_a_client(secured: Secured) -> None:
+    with pytest.raises(InvalidStatus) as caught:
+        await connect(secured.url, additional_headers={"Authorization": f"Bearer {ADAPTER}"})
+    assert caught.value.response.status_code == 403
+
+
+async def test_the_token_query_parameter_works_for_browsers(secured: Secured) -> None:
+    client = RpcClient(await connect(f"{secured.url}/?token={OBSERVER}"))
+    assert (await client.call("rois.system.connect"))["return_code"] == "OK"
+    await client.close()
+
+
+async def test_each_identity_sees_its_own_components(secured: Secured) -> None:
+    operator = await _client(secured.url, OPERATOR)
+    observer = await _client(secured.url, OBSERVER)
+    seen_by_operator = (await operator.call("rois.command.search", condition=""))
+    seen_by_observer = (await observer.call("rois.command.search", condition=""))
+    assert sorted(seen_by_operator["component_ref_list"]) == [
+        "robot/navigation", "robot/person_detection"]
+    assert seen_by_observer["component_ref_list"] == ["robot/person_detection"]
+    profile = await observer.call("rois.system.get_profile", condition="")
+    assert list(profile["component_profiles"]) == ["robot/person_detection"]
+    [sub] = profile["profile"]["sub_profiles"]
+    assert sub["component_ids"] == ["robot/person_detection"]
+    await operator.close()
+    await observer.close()
+
+
+async def test_operator_binds_and_observer_cannot(secured: Secured) -> None:
+    operator = await _client(secured.url, OPERATOR)
+    observer = await _client(secured.url, OBSERVER)
+    assert (await operator.call("rois.command.bind", component_ref="robot/navigation")
+            )["return_code"] == "OK"
+    # Unseen: answered as if it did not exist.
+    assert (await observer.call("rois.command.bind", component_ref="robot/navigation")
+            )["return_code"] == "UNSUPPORTED"
+    # Seen, not bindable.
+    assert (await observer.call("rois.command.bind", component_ref="robot/person_detection")
+            )["return_code"] == "ERROR"
+    assert (await observer.call("rois.command.bind_any", condition="")
+            )["return_code"] == "ERROR"
+    await operator.close()
+    await observer.close()
+
+
+def _notified(client: RpcClient, method: str) -> list[dict[str, Any]]:
+    return [m["params"] for m in client.messages if m.get("method") == method]
+
+
+async def test_an_unseen_component_answers_like_a_missing_one(secured: Secured) -> None:
+    observer = await _client(secured.url, OBSERVER)
+    for ref in ("robot/navigation", "robot/nope"):
+        calls: list[tuple[str, dict[str, Any]]] = [
+            ("rois.command.get_parameter", {"component_ref": ref}),
+            ("rois.command.set_parameter", {"component_ref": ref, "parameters": []}),
+            ("rois.command.release", {"component_ref": ref}),
+            ("rois.command.execute", {"command_unit_list": [
+                {"component_ref": ref, "command_type": "start"}]}),
+        ]
+        for method, params in calls:
+            reply = await observer.call(method, **params)
+            assert reply["return_code"] == "UNSUPPORTED", (method, ref)
+    # Seen but not bound: the Command interface needs a bind.
+    reply = await observer.call("rois.command.get_parameter",
+                                component_ref="robot/person_detection")
+    assert reply["return_code"] == "ERROR"
+    await observer.close()
+
+
+async def test_ids_of_unseen_components_answer_like_unknown_ones(secured: Secured) -> None:
+    operator = await _client(secured.url, OPERATOR)
+    observer = await _client(secured.url, OBSERVER)
+    nav = "robot/navigation"
+    assert (await operator.call("rois.command.bind", component_ref=nav))["return_code"] == "OK"
+    subscribed = await operator.call("rois.event.subscribe", event_type="reached_target",
+                                     condition="")
+    assert subscribed["return_code"] == "OK"
+    started = await operator.call("rois.command.execute", command_unit_list=[
+        {"component_ref": nav, "command_type": "start"},
+    ])
+    assert started["return_code"] == "OK"
+    command_id = started["command_unit_list"][0]["command_id"]
+    secured.navigation.arrive.set()
+    secured.navigation.raise_status(ComponentStatus.WARNING, "The battery is low.")
+    await wait_until(lambda: any(m.get("id") is None and
+                                 m.get("method") == "rois.command.completed"
+                                 for m in operator.messages))
+    await wait_until(lambda: bool(_notified(operator, "rois.event.notify_event"))
+                     and bool(_notified(operator, "rois.system.notify_error")))
+    [event] = _notified(operator, "rois.event.notify_event")
+    [error] = _notified(operator, "rois.system.notify_error")
+    for method, params in [
+        ("rois.command.get_command_result", {"command_id": command_id}),
+        ("rois.event.get_event_detail", {"event_id": event["event_id"]}),
+        ("rois.system.get_error_detail", {"error_id": error["error_id"]}),
+    ]:
+        assert (await operator.call(method, condition="", **params))["return_code"] == "OK"
+        assert (await observer.call(method, condition="", **params)
+                )["return_code"] == "BAD_PARAMETER", method
+    await operator.close()
+    await observer.close()
+
+
+def test_allow_list_patterns() -> None:
+    allow = AllowList(see=("kachaka/*", "reachy/speech"), bind=("kachaka/navigation",))
+    assert allow.can_see("kachaka/anything")
+    assert not allow.can_see("reachy/camera")
+    assert allow.can_bind("kachaka/navigation")
+    assert not allow.can_bind("reachy/speech")
+
+
+def test_trusted_header_believes_only_the_proxy() -> None:
+    auth = AuthFile.model_validate({
+        "trusted_header": {
+            "header": "X-Forwarded-User",
+            "proxies": ["10.0.0.0/8"],
+            "users": [{"name": "alice", "allow": {"see": ["*"], "bind": ["*"]}}],
+        }
+    })
+    assert auth.trusted_header is not None
+    header = TrustedHeader(auth.trusted_header)
+
+    def ask(address: str, user: str) -> str | None:
+        found = header.authenticate(
+            Request("/", {"x-forwarded-user": user}, address, {}))
+        return found.name if found else None
+
+    assert ask("10.1.2.3", "alice") == "alice"
+    assert ask("192.168.1.5", "alice") is None
+    assert ask("10.1.2.3", "mallory") is None
+
+
+def test_auth_file_round_trip(tmp_path: Path) -> None:
+    import yaml
+
+    path = tmp_path / "auth.yaml"
+    path.write_text(yaml.safe_dump(AUTH))
+    assert len(AuthFile.load(path).clients) == 2
+
+
+async def test_an_unchanged_adapter_takes_its_token_from_the_environment(
+    secured: Secured, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENROIS_ADAPTER_GATEWAY_TOKEN", ADAPTER)
+    other = Engine("other")
+    other.add_component("navigation", Navigation())
+    task = asyncio.create_task(WsClient(other, secured.url).run_async())
+    try:
+        await wait_until(lambda: "other" in secured.engine.child_engine_ids())
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_each_sign_in_is_logged_by_name_without_the_token(
+    secured: Secured, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO, logger="openrois.engine.ws_server"):
+        observer = await _client(secured.url, OBSERVER)
+        await observer.close()
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "Client observer authenticated" in text
+    assert OBSERVER not in text
+
+
+async def test_an_engine_with_no_components_stays_in_the_profile(secured: Secured) -> None:
+    empty = asyncio.create_task(
+        WsClient(Engine("empty"), secured.url, token=ADAPTER).run_async()
+    )
+    try:
+        await wait_until(lambda: "empty" in secured.engine.child_engine_ids())
+        for token, engines in [(OPERATOR, ["empty", "robot"]), (OBSERVER, ["empty", "robot"])]:
+            client = await _client(secured.url, token)
+            profile = await client.call("rois.system.get_profile", condition="")
+            codes = sorted(p["identifier"]["code"] for p in profile["profile"]["sub_profiles"])
+            assert codes == engines
+            await client.close()
+    finally:
+        empty.cancel()
+        await asyncio.gather(empty, return_exceptions=True)
+
+
+async def test_an_engine_whose_components_are_all_hidden_leaves_the_profile(
+    secured: Secured,
+) -> None:
+    other = Engine("other")
+    other.add_component("navigation", Navigation())
+    task = asyncio.create_task(WsClient(other, secured.url, token=ADAPTER).run_async())
+    try:
+        await wait_until(lambda: "other" in secured.engine.child_engine_ids())
+        observer = await _client(secured.url, OBSERVER)
+        profile = await observer.call("rois.system.get_profile", condition="")
+        assert [p["identifier"]["code"] for p in profile["profile"]["sub_profiles"]] == ["robot"]
+        await observer.close()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
