@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** `WebSocketTransport.ConnectAsync(url, token, cancellationToken)` takes the token before the cancellation token. A caller that passes a `CancellationToken` by position names it: `cancellationToken: ct`.
 - The package version is 0.2.0, in step with OpenRoIS 0.2.0.
+- The bundled `OpenRoIS.Interfaces` assembly is version 0.2.0, with the same types as 0.1.0.
 
 ## [0.1.0] - 2026-11-10
 
