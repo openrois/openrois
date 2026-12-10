@@ -47,7 +47,9 @@ concurrency:
 jobs:
   javascript:
     name: JavaScript SDK, Node.js ${{ matrix.node-version }}
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to Ubuntu 26.04, which the pinned Playwright cannot
+    # install a browser on. Go back to ubuntu-latest once Playwright supports it.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:

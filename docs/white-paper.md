@@ -483,8 +483,8 @@ control-plane router when acting as the main engine without local components.
 
 ### 5.2 Gateway Responsibilities
 
-The gateway is the only internet-facing process and, once `v0.3` lands, the single
-enforcement point for security. It:
+The gateway is the only internet-facing process and, once the authentication and
+authorization milestone lands, the single enforcement point for security. It:
 
 - Terminates the control-plane transport (WebSocket, with TLS in front of it) and,
   when authentication lands (planned), authenticates every connection before any RoIS
@@ -1699,9 +1699,10 @@ transport carries the media.
 
 ## 13. Security Architecture
 
-> **Status:** target design, planned for `v0.3`. Until then the gateway does not
-> authenticate or authorize connections; run it on a trusted network, and put a reverse
-> proxy that terminates TLS in front of it for remote access.
+> **Status:** target design, planned for the authentication and authorization milestone.
+> Until then the gateway does not authenticate or authorize connections; run it on a
+> trusted network, and put a reverse proxy that terminates TLS in front of it for remote
+> access.
 
 ### 13.1 Authentication Flow
 
@@ -1894,10 +1895,10 @@ of record, which this table copies, and for the role of each layer.
 | Milestone | Status | What it delivers |
 |-----------|--------|------------------|
 | **`v0.1.0`** (November 2026) | ![Released](https://img.shields.io/badge/Released-2E7D32) | Every package at `0.1.0`, released together. A physical Reachy Mini and a physical Kachaka behind one gateway, driven by a scripted application, the OpenRoIS Inspector, and an AI agent. A physical and a simulated Reachy Mini behind one gateway under one application |
-| **`v0.2`** | ![Planned](https://img.shields.io/badge/Planned-6E7781) | RoIS conformance: components declared by XML profiles at run time, the types checked against the normative RoIS files on every change, a test suite that adapter authors run against their own adapter, and a conformance claim. Applications and engines that recover when a gateway or an adapter restarts |
-| **`v0.3`** | ![Planned](https://img.shields.io/badge/Planned-6E7781) | A physical robot and a virtual avatar behind one gateway, controlled by one application that does not know which is which |
-| **`v0.4`** | ![Planned](https://img.shields.io/badge/Planned-6E7781) | Authentication at the WebSocket upgrade and authorization per RoIS operation. Until then, a reverse proxy in front of the gateway terminates TLS (section 13) |
-| **`v0.5`** | ![Planned](https://img.shields.io/badge/Planned-6E7781) | Media for the AudioStreaming and VideoStreaming components. OpenRoIS does not prescribe a media transport: a streaming component returns a descriptor of its stream, and an optional WebRTC integration serves deployments that have none |
+| **Two physical robots and a virtual avatar** (December 2026) | ![Achieved](https://img.shields.io/badge/Achieved-2E7D32) | Adapters for [Reachy Mini](https://github.com/openrois/openrois-adapter-reachy-mini) (`0.1.0`), [Kachaka](https://github.com/openrois/openrois-adapter-kachaka) (`0.1.0a1`) and [MMDAgent-EX](https://github.com/openrois/openrois-adapter-mmdagent-ex) (`0.1.0.dev1`) behind one gateway, controlled by one application that does not know which is which. Each adapter is released from its own repository |
+| **RoIS conformance** | ![Planned](https://img.shields.io/badge/Planned-6E7781) | RoIS conformance: components declared by XML profiles at run time, the types checked against the normative RoIS files on every change, a test suite that adapter authors run against their own adapter, and a conformance claim. Applications and engines that recover when a gateway or an adapter restarts |
+| **Authentication and authorization** | ![Planned](https://img.shields.io/badge/Planned-6E7781) | Authentication at the WebSocket upgrade and authorization per RoIS operation. Until then, a reverse proxy in front of the gateway terminates TLS (section 13) |
+| **Media** | ![Planned](https://img.shields.io/badge/Planned-6E7781) | Media for the AudioStreaming and VideoStreaming components. OpenRoIS does not prescribe a media transport: a streaming component returns a descriptor of its stream, and an optional WebRTC integration serves deployments that have none |
 | **`v1.0`** | ![Planned](https://img.shields.io/badge/Planned-6E7781) | A stable API, and the first release with semantic versioning guarantees. It stands on the milestones above: the conformance claim, authentication, and reference adapters for two robots and a virtual avatar, on Linux, Windows and macOS |
 | Beyond `v1.0` | ![Beyond 1.0](https://img.shields.io/badge/Beyond%201.0-8B98A8) | The remaining basic RoIS HRI Components, each released when it is ready. A registry of community components and adapters, and a Hub that shows operators the adapters, sessions and health of a deployment |
 
@@ -1908,6 +1909,8 @@ of record, which this table copies, and for the role of each layer.
 - `0.x` releases are alpha with an unstable API, and may break it without notice. Do not
   use them in production.
 - `v1.0` is the first release with semantic versioning guarantees.
+- Adapters are versioned and released from their own repositories, independently of the
+  project tag.
 
 ---
 
