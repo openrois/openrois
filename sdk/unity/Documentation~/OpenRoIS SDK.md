@@ -49,6 +49,9 @@ Debug.Log(ended[ids[0]]);
 await client.ReleaseAsync(nav);
 ```
 
+For a gateway that authenticates, pass a bearer token with `token:` (OpenRoIS extension).
+Without one, `ConnectAsync` reads the `OPENROIS_TOKEN` environment variable.
+
 The **Navigation Session** sample runs this session against the mock adapter. The
 [README](https://github.com/openrois/openrois/blob/dev/sdk/unity/README.md) covers the
 whole API, the listeners, the exceptions and the mobile lifecycle. The

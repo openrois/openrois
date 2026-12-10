@@ -274,11 +274,13 @@ class WebSocketTransport(Emitter):
         """Remove a listener added with ``on``."""
         return self._remove_listener(name, listener)
 
-    async def connect(self, url: str) -> None:
+    async def connect(self, url: str, *, token: str | None = None) -> None:
         """Open a WebSocket connection to an engine.
 
         Args:
             url: The WebSocket URL, for example ``ws://127.0.0.1:8765``.
+            token: A bearer token for a gateway that authenticates (OpenRoIS extension),
+                sent as ``Authorization: Bearer``.
 
         Raises:
             RoISConnectionError: The connection failed or timed out, ``close`` ran first, or
@@ -294,7 +296,12 @@ class WebSocketTransport(Emitter):
             # to end the attempt with. Everything here runs in the caller's task, so a
             # cancellation reaches the handshake too, and websockets drops the socket.
             async with asyncio.timeout(self._connect_timeout) as self._opening:
-                socket = await open_socket(url, open_timeout=None, max_size=MAX_MESSAGE_SIZE)
+                socket = await open_socket(
+                    url,
+                    open_timeout=None,
+                    max_size=MAX_MESSAGE_SIZE,
+                    additional_headers={"Authorization": f"Bearer {token}"} if token else None,
+                )
         except TimeoutError as error:
             closed_first = self._state is TransportState.CLOSING
             message = (

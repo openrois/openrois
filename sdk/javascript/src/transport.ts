@@ -24,6 +24,11 @@
  * have. TransportOptions.webSocketFactory replaces it, for example to pass
  * headers with the `ws` package.
  *
+ * A bearer token for a gateway that authenticates (OpenRoIS extension) goes in
+ * the `Authorization` header where the runtime can set one, which is Node.js.
+ * A browser cannot set headers on a WebSocket, so there it goes in the `token`
+ * query parameter of the URL.
+ *
  * Architecture: docs/architecture.md section 5 (Client & Service Application SDK)
  */
 
@@ -110,18 +115,36 @@ export interface TransportOptions {
    * need custom WebSocket configuration (headers, protocols, proxy settings,
    * etc.) or run somewhere that has no global WebSocket.
    *
+   * The factory receives the headers to send as its second argument. In Node.js
+   * that is the `Authorization` header when connect() has a token, and a
+   * factory that drops it connects without the token. In a browser the headers
+   * are always empty, because the token is in the URL instead.
+   *
    * Example (Node.js, `ws` package):
-   *   webSocketFactory: (url) =>
-   *     new WebSocket(url, { perMessageDeflate: false }) as unknown as WebSocketLike
+   *   webSocketFactory: (url, headers) =>
+   *     new WebSocket(url, { headers, perMessageDeflate: false }) as unknown as WebSocketLike
    */
-  webSocketFactory?: (url: string) => WebSocketLike;
+  webSocketFactory?: WebSocketFactory;
+}
+
+/** Creates a WebSocket for a URL, with the headers to send on the upgrade request. */
+export type WebSocketFactory = (url: string, headers: Record<string, string>) => WebSocketLike;
+
+/** Options for WebSocketTransport.connect(). */
+export interface ConnectOptions {
+  /**
+   * A bearer token for a gateway that authenticates (OpenRoIS extension), sent as
+   * `Authorization: Bearer` in Node.js and as the `token` query parameter in a
+   * browser. An empty string sends none.
+   */
+  token?: string;
 }
 
 /** Resolved options with defaults applied. */
 interface ResolvedOptions {
   requestTimeout: number;
   connectTimeout: number;
-  webSocketFactory: (url: string) => WebSocketLike;
+  webSocketFactory: WebSocketFactory;
 }
 
 /** Default timeout for request/response round-trips (30 seconds). */
@@ -133,14 +156,79 @@ const DEFAULT_CONNECT_TIMEOUT = 10_000;
 /** The most bytes of UTF-8 that a close frame has room for as its reason. */
 const MAX_CLOSE_REASON_BYTES = 123;
 
+/** The query parameter that carries the token where headers cannot. */
+const TOKEN_PARAM = "token";
+
+/** What stands for a token in a URL or a message that the transport reports. */
+const REDACTED = "REDACTED";
+
 /** Open a socket with the global WebSocket of the runtime. */
-function globalWebSocketFactory(url: string): WebSocketLike {
+function globalWebSocketFactory(url: string, headers: Record<string, string>): WebSocketLike {
   // Read through a narrow type so that the published types need no DOM library.
-  const { WebSocket } = globalThis as { WebSocket?: new (url: string) => WebSocketLike };
+  const { WebSocket } = globalThis as {
+    WebSocket?: new (url: string, init?: { headers: Record<string, string> }) => WebSocketLike;
+  };
   if (WebSocket === undefined) {
     throw new Error("This runtime has no global WebSocket. Pass a webSocketFactory.");
   }
-  return new WebSocket(url);
+  // The second argument is how the Node.js WebSocket takes headers. Browsers read it
+  // as subprotocols, so it goes only where there are headers to send.
+  return Object.keys(headers).length > 0 ? new WebSocket(url, { headers }) : new WebSocket(url);
+}
+
+/**
+ * Whether the runtime can set headers on a WebSocket. Node.js can, through both its
+ * global WebSocket and the `ws` package. A browser cannot, and has no
+ * `process.versions.node`, even with a bundler's `process` shim.
+ */
+function canSendHeaders(): boolean {
+  const { process } = globalThis as { process?: { versions?: { node?: string } } };
+  return typeof process?.versions?.node === "string";
+}
+
+/**
+ * The URL with `token` set as its token query parameter. The other parameters keep
+ * their order and spelling, and an earlier token parameter is replaced.
+ */
+function withTokenParam(url: string, token: string): string {
+  const hashAt = url.indexOf("#");
+  const hash = hashAt < 0 ? "" : url.slice(hashAt);
+  const beforeHash = hashAt < 0 ? url : url.slice(0, hashAt);
+  const queryAt = beforeHash.indexOf("?");
+  const base = queryAt < 0 ? beforeHash : beforeHash.slice(0, queryAt);
+  const query = queryAt < 0 ? "" : beforeHash.slice(queryAt + 1);
+  const kept = query.split("&").filter((part) => part !== "" && !isTokenParam(part));
+  kept.push(`${TOKEN_PARAM}=${encodeURIComponent(token)}`);
+  return `${base}?${kept.join("&")}${hash}`;
+}
+
+/** Whether a `name=value` part of a query string is the token parameter. */
+function isTokenParam(part: string): boolean {
+  const name = part.split("=", 1)[0];
+  try {
+    return decodeURIComponent(name.replace(/\+/g, " ")) === TOKEN_PARAM;
+  } catch {
+    return name === TOKEN_PARAM;
+  }
+}
+
+/**
+ * The text with the value of every token query parameter replaced, for a URL or a
+ * message that quotes one.
+ */
+function redactTokenParam(url: string): string {
+  return url.replace(/([?&]token=)[^&#\s'"]*/g, `$1${REDACTED}`);
+}
+
+/** The text with every form of the token that a URL or a header can carry replaced. */
+function redact(text: string, token: string): string {
+  if (token === "") {
+    return text;
+  }
+  return [token, encodeURIComponent(token)].reduce(
+    (result, form) => result.split(form).join(REDACTED),
+    text,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -285,7 +373,7 @@ export class WebSocketTransport extends TypedEmitter<TransportEvents> {
   /** Resolved configuration with defaults applied. */
   private options: ResolvedOptions;
 
-  /** The URL this transport is connected (or connecting) to. */
+  /** The URL this transport is connected (or connecting) to, with no token in it. */
   private url: string = "";
 
   /** Ends the connect() that is in progress, or null when none is. */
@@ -316,31 +404,50 @@ export class WebSocketTransport extends TypedEmitter<TransportEvents> {
    * Rejects with ConnectionError if the connection fails or times out, or if
    * close() runs first.
    *
+   * The token never appears in an error: ConnectionError.url and the messages
+   * carry REDACTED in its place, as they do for a token parameter that the URL
+   * itself has.
+   *
    * @param url - The WebSocket URL, e.g. "ws://localhost:8765" or
    *              "wss://gateway.example.com".
+   * @param options - A bearer token for a gateway that authenticates.
    */
-  async connect(url: string): Promise<void> {
+  async connect(url: string, options?: ConnectOptions): Promise<void> {
+    const token = options?.token ?? "";
+    const reported = redactTokenParam(url);
+    const scrub = (text: string): string => redact(redactTokenParam(text), token);
+
     // Guard: do not allow connecting when already connected or connecting.
     if (this._state !== TransportState.DISCONNECTED) {
       throw new ConnectionError(
         `Cannot connect: transport is in state ${this._state}`,
-        url,
+        reported,
       );
     }
 
-    this.url = url;
+    let target = url;
+    const headers: Record<string, string> = {};
+    if (token !== "") {
+      if (canSendHeaders()) {
+        headers.Authorization = `Bearer ${token}`;
+      } else {
+        target = withTokenParam(url, token);
+      }
+    }
+
+    this.url = reported;
     this._state = TransportState.CONNECTING;
 
     return new Promise<void>((resolve, reject) => {
       let socket: WebSocketLike;
       try {
-        socket = this.options.webSocketFactory(url);
+        socket = this.options.webSocketFactory(target, headers);
       } catch (err) {
         this._state = TransportState.DISCONNECTED;
         const message = err instanceof Error ? err.message : String(err);
         reject(new ConnectionError(
-          `Failed to create WebSocket: ${message}`,
-          url,
+          scrub(`Failed to create WebSocket: ${message}`),
+          reported,
         ));
         return;
       }
@@ -353,7 +460,7 @@ export class WebSocketTransport extends TypedEmitter<TransportEvents> {
         this.abortConnect = null;
         this.cleanupSocket();
         this._state = TransportState.DISCONNECTED;
-        reject(new ConnectionError(message, url));
+        reject(new ConnectionError(scrub(message), reported));
       };
 
       // Close it as well, or the handshake can still finish after the caller gave up,

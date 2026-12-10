@@ -129,7 +129,7 @@ Wait before you release the component: `ReleaseAsync` aborts your running comman
 
 | RoIS interface | Methods |
 |----------------|---------|
-| System | `RoISClient.ConnectAsync(url, requestTimeout, connectTimeout, cancellationToken)`, `DisconnectAsync()`, `GetProfileAsync(condition)`, `GetErrorDetailAsync(errorId, condition)` |
+| System | `RoISClient.ConnectAsync(url, requestTimeout, connectTimeout, token, cancellationToken)`, `DisconnectAsync()`, `GetProfileAsync(condition)`, `GetErrorDetailAsync(errorId, condition)` |
 | Command | `SearchAsync(condition)`, `BindAsync(componentRef)`, `BindAnyAsync(condition)`, `ReleaseAsync(componentRef)`, `GetParameterAsync(componentRef)`, `SetParameterAsync(componentRef, parameters)`, `ExecuteAsync(commandUnitList)`, `GetCommandResultAsync(commandId, condition)` |
 | Query | `QueryAsync(queryType, condition)` |
 | Event | `SubscribeAsync(eventType, condition)`, `UnsubscribeAsync(subscribeId)`, `GetEventDetailAsync(eventId, condition)` |
@@ -226,6 +226,13 @@ var client = await RoISClient.ConnectAsync(
 |-----------|---------|---------|
 | `requestTimeout` | 30 seconds | How long a request waits for its reply |
 | `connectTimeout` | 10 seconds | How long the WebSocket has to open |
+| `token` | The `OPENROIS_TOKEN` environment variable | A bearer token for a gateway that authenticates (OpenRoIS extension) |
+
+A gateway that authenticates refuses a WebSocket upgrade without a valid token with HTTP 401, and `ConnectAsync` throws a `RoISConnectionException`. The token goes out as `Authorization: Bearer <token>` on the upgrade, and the SDK never logs it or puts it in an exception message:
+
+```csharp
+var client = await RoISClient.ConnectAsync("wss://gateway.example:8765", token: token);
+```
 
 ## Mobile Lifecycle
 

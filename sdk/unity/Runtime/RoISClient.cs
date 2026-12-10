@@ -93,6 +93,12 @@ namespace OpenRoIS.Sdk
   /// </remarks>
   public sealed class RoISClient : IAsyncDisposable
   {
+    /// <summary>
+    /// The environment variable that <see cref="ConnectAsync"/> reads a
+    /// bearer token from when it is given none.
+    /// </summary>
+    public const string TokenVariable = "OPENROIS_TOKEN";
+
     private static readonly IReadOnlyDictionary<string, Type> s_payloads = Payloads();
     private static readonly JsonElement s_noParams = NoParams();
 
@@ -169,16 +175,24 @@ namespace OpenRoIS.Sdk
     /// by default 30 seconds.</param>
     /// <param name="connectTimeout">How long the WebSocket has to open, by
     /// default 10 seconds.</param>
+    /// <param name="token">A bearer token for a gateway that authenticates
+    /// (OpenRoIS extension). Defaults to the <c>OPENROIS_TOKEN</c>
+    /// environment variable.</param>
     /// <param name="cancellationToken">Ends the attempt.</param>
     /// <exception cref="RoISConnectionException">The WebSocket cannot be
     /// opened, or Play Mode is ending.</exception>
     /// <exception cref="RoISException">The engine answers with a code other than OK.</exception>
+    /// <exception cref="ArgumentException">The token holds a character that
+    /// an HTTP header cannot carry.</exception>
     public static async Task<RoISClient> ConnectAsync(
         string url,
         TimeSpan? requestTimeout = null,
         TimeSpan? connectTimeout = null,
+        string? token = null,
         CancellationToken cancellationToken = default)
     {
+      token ??= Environment.GetEnvironmentVariable(TokenVariable);
+      WebSocketTransport.CheckToken(token);
       var wire = new WebSocketTransport(requestTimeout, connectTimeout);
       var client = new RoISClient(wire, SynchronizationContext.Current);
       if (!LiveClients.TryAdd(client))
@@ -187,7 +201,7 @@ namespace OpenRoIS.Sdk
       }
       try
       {
-        await wire.ConnectAsync(url, cancellationToken).ConfigureAwait(false);
+        await wire.ConnectAsync(url, token, cancellationToken).ConfigureAwait(false);
         await client.RequestAsync(
             RoISMethods.Connect,
             new ConnectParams(),
